@@ -13,7 +13,18 @@
 		<prop oor:name="UIName"><value xml:lang="en-US">Hwp2002_File</value></prop>
 		<prop oor:name="ClipboardFormat"/>
 	</node>
-	
+	<node oor:name="Hwpx_File" oor:op="replace">
+		<prop oor:name="UIOrder"><value>0</value></prop>
+		<prop oor:name="DetectService"/>
+		<prop oor:name="URLPattern"/>
+		<prop oor:name="Extensions"><value>hwpx</value></prop>
+		<prop oor:name="MediaType"><value>application/hwp+zip</value></prop>
+		<prop oor:name="Preferred"><value>false</value></prop>
+		<prop oor:name="PreferredFilter"><value>Hwpx_Writer</value></prop>
+		<prop oor:name="UIName"><value xml:lang="en-US">HWPX</value></prop>
+		<prop oor:name="ClipboardFormat"/>
+	</node>
+
    </node>
 
 </oor:component-data>
