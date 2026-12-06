@@ -30,6 +30,49 @@ public class ConvHypua2Unicode {
 		temp.put(0xf0fe, "☑"); // ☑
 	}
 
+	// 글머리표 문자용: 기호 폰트(Wingdings) 영역(U+F020~F0FF)의 글머리 기호를 같은 모양의 유니코드 기호로 바꾼다.
+	// 한글은 이 영역 문자를 Wingdings 모양으로 그리지만, 리브레오피스에서 OpenSymbol 로 지정하면 엉뚱한 모양
+	// (F06E ■ → 큰 ●, F09F • → ÿ 비슷한 모양)이 된다. 본문 글자에는 쓰지 않는다 (본문은 initSymbolBox 만).
+	private static final Map<Integer, String> wingdingsBulletMap;
+	static {
+		Map<Integer, String> temp = new HashMap<>();
+		temp.put(0xf06c, "●"); // ●
+		temp.put(0xf06d, "❍"); // ❍
+		temp.put(0xf06e, "■"); // ■
+		temp.put(0xf06f, "□"); // □
+		temp.put(0xf070, "◻"); // ◻
+		temp.put(0xf071, "❑"); // ❑
+		temp.put(0xf072, "❒"); // ❒
+		temp.put(0xf073, "⬧"); // ⬧
+		temp.put(0xf074, "⧫"); // ⧫
+		temp.put(0xf075, "◆"); // ◆
+		temp.put(0xf076, "❖"); // ❖
+		temp.put(0xf077, "⬥"); // ⬥
+		temp.put(0xf09e, "·"); // ·
+		temp.put(0xf09f, "•"); // •
+		temp.put(0xf0a0, "▪"); // ▪
+		temp.put(0xf0a1, "○"); // ○
+		temp.put(0xf0a7, "▪"); // ▪
+		temp.put(0xf0a8, "◻"); // ◻
+		temp.put(0xf0d8, "➢"); // ➢
+		temp.put(0xf0fb, "✘"); // ✘
+		temp.put(0xf0fc, "✔"); // ✔
+		temp.put(0xf0fd, "☒"); // ☒
+		temp.put(0xf0fe, "☑"); // ☑
+		wingdingsBulletMap = Collections.unmodifiableMap(temp);
+	}
+
+	/** 기호 폰트(Wingdings) 영역 문자인지 (U+F020~F0FF) */
+	public static boolean isSymbolFontChar(char c) {
+		return c >= 0xf020 && c <= 0xf0ff;
+	}
+
+	/** 글머리표 문자: 기호 폰트 영역의 알려진 글머리 기호는 유니코드로 바꾸고, 그 밖의 문자는 그대로 돌려준다 */
+	public static String convertBulletChar(char c) {
+		String s = wingdingsBulletMap.get((int) c);
+		return s != null ? s : Character.toString(c);
+	}
+
 	private static void initPart1(Map<Integer, String> temp) {
 		temp.put(0xe0bc, "\u115f\u1161\u11ae"); // ᅟᅡᆮ
 		temp.put(0xe0bd, "\u115f\u1161\ud7cd"); // ᅟᅡퟍ

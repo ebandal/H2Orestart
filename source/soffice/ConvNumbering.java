@@ -461,12 +461,16 @@ public class ConvNumbering {
                         newProps[newProps.length-3] = new PropertyValue();
                         newProps[newProps.length-3].Name = "BulletFontName";
                         newProps[newProps.length-3].Value = "regular";
+                        // 기호 폰트(Wingdings) 영역 문자: 알려진 글머리 기호는 유니코드로 바꿔 OpenSymbol 로,
+                        // 그 밖의 문자는 Wingdings 로 지정한다 (Wingdings 가 없으면 리브레오피스가 OpenSymbol 로 바꿔 그린다)
+                        String bulletChar = ConvHypua2Unicode.convertBulletChar(bullet.bulletChar);
+                        String bulletFont = ConvHypua2Unicode.isSymbolFontChar(bulletChar.charAt(0)) ? "Wingdings" : "OpenSymbol";
                         newProps[newProps.length-2] = new PropertyValue();
                         newProps[newProps.length-2].Name = "BulletChar";
-                        newProps[newProps.length-2].Value = Character.toString(bullet.bulletChar);
+                        newProps[newProps.length-2].Value = bulletChar;
                         newProps[newProps.length-1] = new PropertyValue();
                         newProps[newProps.length-1].Name = "BulletFont";
-                        newProps[newProps.length-1].Value = new FontDescriptor("OpenSymbol", (short)0, (short)0,"Regular",	// Name,Height,Width,StyleName,
+                        newProps[newProps.length-1].Value = new FontDescriptor(bulletFont, (short)0, (short)0,"Regular",	// Name,Height,Width,StyleName,
                                                                                (short)0, (short)10, (short)0, 0.0f, 0.0f,	// Family,CharSet,Pitch,CharacterWidth,Weight,
                                                                                FontSlant.NONE, (short)0, (short)0, 		// Slant,Underline,Strikeout,Orientation,
                                                                                0.0f, false, false, (short)0);				// Kerning,WordLineMode,Type
