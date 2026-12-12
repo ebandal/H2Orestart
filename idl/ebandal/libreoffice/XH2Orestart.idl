@@ -1,0 +1,11 @@
+#ifndef __ebandal_libreoffice_xh2orestart_idl__
+#define __ebandal_libreoffice_xh2orestart_idl__
+
+module ebandal { module libreoffice { 	
+
+	interface XH2Orestart {
+
+	};
+
+ }; };
+#endif

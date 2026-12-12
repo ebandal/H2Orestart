@@ -1,0 +1,12 @@
+#ifndef __ebandal_libreoffice_h2orestart_idl__
+#define __ebandal_libreoffice_h2orestart_idl__
+
+#include <ebandal/libreoffice/XH2Orestart.idl>
+module ebandal { module libreoffice { 	
+
+	service H2Orestart : ebandal::libreoffice::XH2Orestart {
+
+	};
+
+ }; };
+#endif
