@@ -1545,7 +1545,8 @@ public class ConvTable {
     }
 
     /**
-     * 셀 문단의 문단 모양 (복사본). 셀에 문단이 하나뿐이면 줄 간격을 최소 100 으로 한다 (LibreOffice 와 한글의 간격 차이 해소).
+     * 셀 문단의 문단 모양 (복사본). 셀에 문단이 하나뿐이고 한 줄이면 줄 간격을 최소 100 으로 한다 (LibreOffice 와 한글의 간격 차이 해소).
+     * 한글이 저장한 줄 정보로 여러 줄인 문단은 원래 줄 간격을 둔다 (기존: 여러 줄도 100 이 되어 줄 사이가 한글보다 좁았다)
      * 표 다음 문단 간격 보정은 본문에서만 한다 (함께 쓰는 레코드에 남은 값을 지운다)
      */
     private static HwpRecord_ParaShape cellParaShape(HwpRecord_ParaShape paraShape, TblCell cell) {
@@ -1555,7 +1556,8 @@ public class ConvTable {
         try {
             HwpRecord_ParaShape temp = HwpRecord_ParaShape.clone(paraShape);
             temp.firstAfterTable = false;
-            if (cell.paras.size() == 1) {
+            HwpParagraph only = cell.paras.size() == 1 ? cell.paras.get(0) : null;
+            if (only != null && (only.lineSegList == null || only.lineSegList.size() <= 1)) {
                 temp.origLineSpacingType = paraShape.lineSpacingType;    // HWPX 저장이 원래 값으로 쓴다
                 temp.origLineSpacing = paraShape.lineSpacing;
                 temp.lineSpacing = 100;
