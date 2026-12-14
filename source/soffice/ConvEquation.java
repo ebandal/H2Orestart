@@ -131,6 +131,74 @@ public class ConvEquation {
 		return sb.toString();
 	}
 	
+	private static final Pattern LARGE_OP = Pattern.compile("(?<![a-zA-Z0-9])(SUM|sum|PROD|prod|COPROD|coprod|int)(?![a-zA-Z0-9])");
+
+	/**
+	 * 큰 연산자(합, 곱, 쌍대곱, 적분): 한글의 "SUM _아래 ^위 본문" 을 LibreOffice 의 "sum from {아래} to {위} 본문" 으로 바꾼다 (적분은 첨자 그대로).
+	 * 아래/위 첨자는 중괄호 짝을 맞춰 읽는다 (예: ^{m } A(Ui, Ck) 에서 본문까지 위 첨자로 읽지 않도록).
+	 * 본문이 없으면(식 끝, 닫는 괄호, 줄/칸 구분, right 앞) LibreOffice 가 오류(¿)로 그리므로 빈 묶음 {} 을 넣는다.
+	 */
+	static String convertLargeOperators(String s) {
+		StringBuilder sb = new StringBuilder();
+		Matcher m = LARGE_OP.matcher(s);
+		int pos = 0;
+		while (m.find(pos)) {
+			sb.append(s, pos, m.start());
+			sb.append(m.group(1).toLowerCase());
+			int i = m.end();
+			String from = null, to = null;
+			for (int k = 0; k < 2; k++) {
+				int j = skipSpace(s, i);
+				if (j >= s.length() || (s.charAt(j) != '_' && s.charAt(j) != '^')) break;
+				char kind = s.charAt(j);
+				int[] arg = readArgument(s, j + 1);
+				String text = s.substring(arg[0], arg[1]);
+				if (kind == '_' && from == null) from = text;
+				else if (kind == '^' && to == null) to = text;
+				else break;
+				i = arg[2];
+			}
+			if ("int".equals(m.group(1))) {
+				// 적분: 한글은 구간을 기호 오른쪽에 붙여 그린다. from/to 는 위아래로 갈 수 있으므로 첨자 그대로 둔다
+				if (from != null) sb.append(" _{").append(from).append("}");
+				if (to != null) sb.append(" ^{").append(to).append("}");
+			} else {
+				if (from != null) sb.append(" from {").append(from).append("}");
+				if (to != null) sb.append(" to {").append(to).append("}");
+			}
+			int j = skipSpace(s, i);
+			if (j >= s.length() || "}#&".indexOf(s.charAt(j)) >= 0 || s.startsWith("right", j) || s.startsWith("RIGHT", j)) {
+				sb.append(" {}");
+			}
+			sb.append(' ');
+			pos = j;
+		}
+		sb.append(s.substring(pos));
+		return sb.toString();
+	}
+
+	private static int skipSpace(String s, int i) {
+		while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++;
+		return i;
+	}
+
+	/** 첨자 하나: {..} 이면 짝이 맞는 } 까지(바깥 괄호 제외), 아니면 빈칸이나 { } ^ _ # & 앞까지. 반환 {내용 시작, 내용 끝, 다음 위치} */
+	private static int[] readArgument(String s, int i) {
+		i = skipSpace(s, i);
+		if (i < s.length() && s.charAt(i) == '{') {
+			int depth = 0;
+			for (int j = i; j < s.length(); j++) {
+				char c = s.charAt(j);
+				if (c == '{') depth++;
+				else if (c == '}' && --depth == 0) return new int[] { i + 1, j, j + 1 };
+			}
+			return new int[] { i + 1, s.length(), s.length() };
+		}
+		int j = i;
+		while (j < s.length() && !Character.isWhitespace(s.charAt(j)) && "{}^_#&".indexOf(s.charAt(j)) < 0) j++;
+		return new int[] { i, j, j };
+	}
+
 	public static String convertEquation(String hwpString) {
 		String retString = hwpString;
 		
@@ -324,11 +392,7 @@ public class ConvEquation {
 		if (retString.toLowerCase().contains(" atop ")) {
 			retString = replacePattern(retString, "(\\{?\\s*.+\\s*\\}?)\\s+(ATOP|atop)\\s+(\\{?\\s*.+\\s*\\}?)", "binom $1 $3");
 		}
-		if (retString.toLowerCase().contains("sum")) {
-			if (retString.matches(".*(SUM|sum)\\s?\\_\\s*(\\{[^\\}]+\\}|[^\\s]+)\\s*\\^(\\{.+\\}|[^\\s]+)\\s*.*")) {
-				retString = replacePattern(retString, "(SUM|sum)\\s?\\_\\s*(\\{[^\\}]+\\}|[^\\s]+)\\s*\\^(\\{.+\\}|[^\\s]+)", "sum from {$2} to {$3} ");
-			}
-		}
+		retString = convertLargeOperators(retString);
 		if (retString.toLowerCase().contains("lim")) {
 			if (retString.matches(".*(Lim|lim)\\s?\\_\\s*(\\{[^\\}]+\\}|[^\\s]+)\\s.*")) {
 				retString = replacePattern(retString, "(Lim|lim)\\s?\\_\\s*(\\{[^\\}]+\\}|[^\\s]+)", "lim from {$2}");
