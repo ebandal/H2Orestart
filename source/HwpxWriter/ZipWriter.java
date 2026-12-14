@@ -28,7 +28,7 @@ import java.util.zip.Deflater;
  * 최소 zip 작성기.
  * 한글 2022 출력처럼 로컬 헤더에 크기와 CRC 를 적고 데이터 디스크립터(플래그 bit 3)와 UTF-8 플래그를 쓰지 않는다.
  * java.util.zip.ZipOutputStream 은 압축 엔트리에 데이터 디스크립터를 붙이는데,
- * 로컬 헤더만 읽는 프로그램(이 프로젝트의 OwpmlFile 등)은 이를 읽지 못한다.
+ * 로컬 헤더만 읽는 프로그램은 이를 읽지 못한다. (이 프로젝트의 OwpmlFile 은 중앙 목록으로 읽으므로 읽을 수 있다)
  */
 final class ZipWriter {
     private final OutputStream out;
