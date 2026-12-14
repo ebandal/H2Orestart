@@ -333,7 +333,8 @@ public class ConvTable {
                 } else if (tableBorderFill.fill.isImageFill()) {
                     setBackGraphic(wContext, tableProps, tableBorderFill.fill.binItemID);
                 } else {
-                    tableProps.setPropertyValue("BackTransparent", false);
+                    // 채우기 없음: 한글은 표 뒤가 비쳐 보인다 (불투명으로 두면 흰 바탕이 뒤의 그림/도형을 가린다)
+                    tableProps.setPropertyValue("BackTransparent", true);
                 }
             }
 
