@@ -330,11 +330,13 @@ public class ConvTable {
                         int midColor = (r<<16)|(g<<8)|b;
                         tableProps.setPropertyValue("BackColor", midColor);
                     }
-                } else if (tableBorderFill.fill.isImageFill()) {
-                    setBackGraphic(wContext, tableProps, tableBorderFill.fill.binItemID);
-                } else {
+                } else if (!tableBorderFill.fill.isImageFill()) {
                     // 채우기 없음: 한글은 표 뒤가 비쳐 보인다 (불투명으로 두면 흰 바탕이 뒤의 그림/도형을 가린다)
                     tableProps.setPropertyValue("BackTransparent", true);
+                }
+                if (tableBorderFill.fill.isImageFill()) {
+                    // 그림 채우기 (색 채우기와 함께 있으면 색 위에 그린다)
+                    setBackGraphic(wContext, tableProps, tableBorderFill.fill.binItemID, tableBorderFill.fill.mode);
                 }
             }
 
@@ -513,8 +515,15 @@ public class ConvTable {
                 int midColor = (r<<16)|(g<<8)|b;
                 cellProps.setPropertyValue("BackColor", midColor);
             }
-        } else if (borderFill.fill.isImageFill()) {
-            ConvGraphics.fillGraphic(wContext, cellProps, borderFill.fill);
+        }
+        if (borderFill.fill.isImageFill()) {
+            // 셀은 도형 채우기(FillBitmap)를 쓰지 않으므로 배경 그림(BackGraphic)으로 넣는다. 색 채우기와 함께 있으면 색 위에 그린다
+            // (기존: fillGraphic 의 도형 채우기 속성이 셀에서 그려지지 않아 그림 배경이 빠졌다)
+            try {
+                setBackGraphic(wContext, cellProps, borderFill.fill.binItemID, borderFill.fill.mode);
+            } catch (Exception e) {
+                log.log(Level.WARNING, e.toString(), e);
+            }
         }
     }
 
@@ -1878,7 +1887,30 @@ public class ConvTable {
             return false;
     }
     
-    private static void setBackGraphic(WriterContext wContext, XPropertySet xStyleProps, String binDataID) throws Exception, HwpParseException {
+    /** 한글 그림 채우기 방식에 해당하는 배경 그림 위치. 크기에 맞추어/확대는 영역 전체, 바둑판식은 바둑판 */
+    static GraphicLocation graphicLocation(HwpRecord_BorderFill.ImageFillType mode) {
+        if (mode == null) return GraphicLocation.AREA;
+        switch (mode) {
+        case TILE:
+        case TILE_HORZ_TOP:
+        case TILE_HORZ_BOTTOM:
+        case TILE_VERT_LEFT:
+        case TILE_VERT_RIGHT:   return GraphicLocation.TILED;
+        case CENTER:            return GraphicLocation.MIDDLE_MIDDLE;
+        case CENTER_TOP:        return GraphicLocation.MIDDLE_TOP;
+        case CENTER_BOTTOM:     return GraphicLocation.MIDDLE_BOTTOM;
+        case LEFT_CENTER:       return GraphicLocation.LEFT_MIDDLE;
+        case LEFT_TOP:          return GraphicLocation.LEFT_TOP;
+        case LEFT_BOTTOM:       return GraphicLocation.LEFT_BOTTOM;
+        case RIGHT_CENTER:      return GraphicLocation.RIGHT_MIDDLE;
+        case RIGHT_TOP:         return GraphicLocation.RIGHT_TOP;
+        case RIGHT_BOTTOM:      return GraphicLocation.RIGHT_BOTTOM;
+        default:                return GraphicLocation.AREA;
+        }
+    }
+
+    private static void setBackGraphic(WriterContext wContext, XPropertySet xStyleProps, String binDataID,
+            HwpRecord_BorderFill.ImageFillType mode) throws Exception, HwpParseException {
         // image ByteArray로 그림 그리기
         Object graphicProviderObject = wContext.mMCF.createInstanceWithContext("com.sun.star.graphic.GraphicProvider", wContext.mContext);
         XGraphicProvider xGraphicProvider = UnoRuntime.queryInterface(XGraphicProvider.class, graphicProviderObject);
@@ -1911,6 +1943,7 @@ public class ConvTable {
             v[1].Value = "image/x-wmf";
             break;
         case "jpg":
+        case "jpeg":
             v[1].Value = "image/jpeg";
             break;
         case "gif":
@@ -1931,7 +1964,7 @@ public class ConvTable {
         } else {
             xStyleProps.setPropertyValue("BackGraphic", graphic);
             xStyleProps.setPropertyValue("BackTransparent", false);
-            xStyleProps.setPropertyValue("BackGraphicLocation", GraphicLocation.MIDDLE_MIDDLE);
+            xStyleProps.setPropertyValue("BackGraphicLocation", graphicLocation(mode));
         }
     }
 

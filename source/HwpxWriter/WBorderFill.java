@@ -31,6 +31,10 @@ public class WBorderFill {
     public final int[] color = new int[4];
     /** 채우기 색 0xRRGGBB, 없으면 null */
     public Integer fillColor;
+    /** 그림 채우기의 바이너리 항목 아이디 (WDocument.addBinItem), 없으면 null */
+    public String imgBinItemId;
+    /** 그림 채우기 방식 (hc:imgBrush 의 mode: TILE, TOTAL, CENTER, ...) */
+    public String imgMode = "TOTAL";
 
     /** mm 굵기에 가장 가까운 한글 굵기 위치 */
     public static int nearestWidth(double mm) {
@@ -46,11 +50,14 @@ public class WBorderFill {
         if (!(o instanceof WBorderFill)) return false;
         WBorderFill b = (WBorderFill) o;
         return Arrays.equals(type, b.type) && Arrays.equals(width, b.width) && Arrays.equals(color, b.color)
-                && (fillColor == null ? b.fillColor == null : fillColor.equals(b.fillColor));
+                && (fillColor == null ? b.fillColor == null : fillColor.equals(b.fillColor))
+                && (imgBinItemId == null ? b.imgBinItemId == null : imgBinItemId.equals(b.imgBinItemId))
+                && imgMode.equals(b.imgMode);
     }
 
     @Override
     public int hashCode() {
-        return Arrays.hashCode(type) * 31 + Arrays.hashCode(width) * 7 + Arrays.hashCode(color) + (fillColor == null ? 0 : fillColor);
+        return Arrays.hashCode(type) * 31 + Arrays.hashCode(width) * 7 + Arrays.hashCode(color) + (fillColor == null ? 0 : fillColor)
+                + (imgBinItemId == null ? 0 : imgBinItemId.hashCode() * 13 + imgMode.hashCode());
     }
 }

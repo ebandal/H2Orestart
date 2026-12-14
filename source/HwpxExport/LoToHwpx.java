@@ -1038,7 +1038,9 @@ public class LoToHwpx {
                 for (int j = c.col; j < c.col + c.colSpan; j++) c.width += colWidth[j];
                 for (int k = r; k < r + c.rowSpan; k++) c.height += anyAutoRow ? 0 : rowHeight[k];
                 c.header = r < headerRows;
-                c.borderFillId = doc.addBorderFill(cellBorderFill(cp));
+                HwpxWriter.WBorderFill cbf = cellBorderFill(cp);
+                cellBackGraphic(cp, cbf);
+                c.borderFillId = doc.addBorderFill(cbf);
                 short vo = AnyConverter.toShort(cp.getPropertyValue("VertOrient"));
                 int[] cm = grabBagInts(cp, "CellInteropGrabBag", 5);     // 셀 여백 (가져오기 ConvTable)
                 if (cm != null) {
@@ -1153,6 +1155,66 @@ public class LoToHwpx {
             bf.fillColor = back & 0xFFFFFF;
         }
         return bf;
+    }
+
+    /** 셀 배경 그림 (가져오기 ConvTable.setBackGraphic 의 역): 그림 채우기로 쓴다 */
+    private void cellBackGraphic(XPropertySet cp, HwpxWriter.WBorderFill bf) throws com.sun.star.uno.Exception {
+        if (!cp.getPropertySetInfo().hasPropertyByName("BackGraphic")) return;
+        Object loc = cp.getPropertyValue("BackGraphicLocation");
+        String mode = imgFillMode(loc instanceof com.sun.star.style.GraphicLocation ? (com.sun.star.style.GraphicLocation) loc : null);
+        if (mode == null) return;
+        com.sun.star.graphic.XGraphic g = UnoRuntime.queryInterface(com.sun.star.graphic.XGraphic.class, cp.getPropertyValue("BackGraphic"));
+        String id = graphicBinItem(g);
+        if (id == null) return;
+        bf.imgBinItemId = id;
+        bf.imgMode = mode;
+    }
+
+    /** 배경 그림 위치에 해당하는 한글 그림 채우기 방식 (가져오기 ConvTable.graphicLocation 의 역). 그림 없음은 null */
+    static String imgFillMode(com.sun.star.style.GraphicLocation loc) {
+        if (loc == null) return null;
+        switch (loc.getValue()) {
+        case com.sun.star.style.GraphicLocation.TILED_value:            return "TILE";
+        case com.sun.star.style.GraphicLocation.AREA_value:             return "TOTAL";
+        case com.sun.star.style.GraphicLocation.MIDDLE_MIDDLE_value:    return "CENTER";
+        case com.sun.star.style.GraphicLocation.MIDDLE_TOP_value:       return "CENTER_TOP";
+        case com.sun.star.style.GraphicLocation.MIDDLE_BOTTOM_value:    return "CENTER_BOTTOM";
+        case com.sun.star.style.GraphicLocation.LEFT_MIDDLE_value:      return "LEFT_CENTER";
+        case com.sun.star.style.GraphicLocation.LEFT_TOP_value:         return "LEFT_TOP";
+        case com.sun.star.style.GraphicLocation.LEFT_BOTTOM_value:      return "LEFT_BOTTOM";
+        case com.sun.star.style.GraphicLocation.RIGHT_MIDDLE_value:     return "RIGHT_CENTER";
+        case com.sun.star.style.GraphicLocation.RIGHT_TOP_value:        return "RIGHT_TOP";
+        case com.sun.star.style.GraphicLocation.RIGHT_BOTTOM_value:     return "RIGHT_BOTTOM";
+        default:                                                        return null;
+        }
+    }
+
+    /** 채우기 그림의 바이너리 항목: 같은 내용은 한 번만 넣는다 (여러 셀이 같은 그림을 쓸 때) */
+    private final java.util.Map<java.nio.ByteBuffer, String> fillBinItems = new java.util.HashMap<java.nio.ByteBuffer, String>();
+
+    private String graphicBinItem(com.sun.star.graphic.XGraphic graphic) throws com.sun.star.uno.Exception {
+        if (graphic == null || ctx == null) return null;
+        String ext = nativeExt(graphicMime(graphic));
+        byte[] data = ext != null ? nativeGraphicData(graphic, ext) : null;
+        if (data == null || data.length == 0) {
+            data = graphicPng(graphic);
+            ext = "png";
+        }
+        if (data == null || data.length == 0) return null;
+        java.nio.ByteBuffer key = java.nio.ByteBuffer.wrap(data);
+        String id = fillBinItems.get(key);
+        if (id == null) {
+            id = doc.addBinItem(ext, data);
+            fillBinItems.put(key, id);
+        }
+        return id;
+    }
+
+    /** 원래 데이터 그대로 넣는 그림 형식의 확장자. 그 밖의 형식은 null (PNG 로 바꿔 넣는다) */
+    private static String nativeExt(String mime) {
+        return "image/jpeg".equals(mime) ? "jpg" : "image/png".equals(mime) ? "png"
+             : "image/bmp".equals(mime) ? "bmp" : "image/gif".equals(mime) ? "gif"
+             : "image/x-wmf".equals(mime) || "image/wmf".equals(mime) ? "wmf" : null;
     }
 
     /** 지금 쓰는 문단이 문단 하나뿐인 셀 안에 있는가 (가져오기의 셀 줄 간격 보정을 되돌리기 위해) */
@@ -1845,10 +1907,7 @@ public class LoToHwpx {
     private boolean pictureData(com.sun.star.graphic.XGraphic graphic, WShape s) throws com.sun.star.uno.Exception {
         writtenGraphicSize = null;
         if (graphic == null || ctx == null) return false;
-        String mime = graphicMime(graphic);
-        String ext = "image/jpeg".equals(mime) ? "jpg" : "image/png".equals(mime) ? "png"
-                   : "image/bmp".equals(mime) ? "bmp" : "image/gif".equals(mime) ? "gif"
-                   : "image/x-wmf".equals(mime) || "image/wmf".equals(mime) ? "wmf" : null;
+        String ext = nativeExt(graphicMime(graphic));
         byte[] data = ext != null ? nativeGraphicData(graphic, ext) : null;
         if (data == null || data.length == 0) {
             data = graphicPng(graphic);

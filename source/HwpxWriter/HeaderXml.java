@@ -71,9 +71,17 @@ final class HeaderXml {
                   .append(WBorderFill.WIDTHS[b.width[s]]).append("\" color=\"").append(Xml.color(b.color[s])).append("\"/>");
             }
             sb.append("<hh:diagonal type=\"SOLID\" width=\"0.1 mm\" color=\"#000000\"/>");
-            if (b.fillColor != null) {
-                String face = b.fillColor < 0 ? "none" : Xml.color(b.fillColor);
-                sb.append("<hc:fillBrush><hc:winBrush faceColor=\"").append(face).append("\" hatchColor=\"#999999\" alpha=\"0\"/></hc:fillBrush>");
+            if (b.fillColor != null || b.imgBinItemId != null) {
+                sb.append("<hc:fillBrush>");
+                if (b.fillColor != null) {
+                    String face = b.fillColor < 0 ? "none" : Xml.color(b.fillColor);
+                    sb.append("<hc:winBrush faceColor=\"").append(face).append("\" hatchColor=\"#999999\" alpha=\"0\"/>");
+                }
+                if (b.imgBinItemId != null) {
+                    sb.append("<hc:imgBrush mode=\"").append(b.imgMode).append("\"><hc:img binaryItemIDRef=\"").append(b.imgBinItemId)
+                      .append("\" bright=\"0\" contrast=\"0\" effect=\"REAL_PIC\" alpha=\"0\"/></hc:imgBrush>");
+                }
+                sb.append("</hc:fillBrush>");
             }
             sb.append("</hh:borderFill>");
         }
