@@ -309,14 +309,16 @@ public class HwpParagraph {
             break;
         case "hp:switch":
             {
+                // 대체 내용: hp:case 는 required-namespace 를 아는 프로그램용(예: OOXML 차트), hp:default 는 그 밖의
+                // 프로그램용이다. hp:case 의 이름공간은 지원하지 않으므로 hp:default 의 내용을 일반 내용처럼 읽는다
                 NodeList nodeList = node.getChildNodes();
                 for (int j=0; j<nodeList.getLength(); j++) {
                     Node child = nodeList.item(j);
-                    switch(child.getNodeName()) {
-                    case "hp:case":
-                        break;
-                    case "hp:default":
-                        break;
+                    if ("hp:default".equals(child.getNodeName())) {
+                        NodeList defaultList = child.getChildNodes();
+                        for (int k=0; k<defaultList.getLength(); k++) {
+                            parseHwpParagraph(defaultList.item(k), charShapeId, version, context);
+                        }
                     }
                 }
             }
