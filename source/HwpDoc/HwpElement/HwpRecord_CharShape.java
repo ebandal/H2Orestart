@@ -401,7 +401,9 @@ public class HwpRecord_CharShape extends HwpRecord {
             case "hh:strikeout":
                 {
                     NamedNodeMap childAttrs = child.getAttributes();
-                    String shape = childAttrs.getNamedItem("shape").getNodeValue();
+                    // shape 는 OWPML 에서 선택 속성이다. 한컴 밖의 도구가 쓴 파일에는 없는 경우가 있으므로 없으면 취소선 없음
+                    Node shapeAttr = childAttrs.getNamedItem("shape");
+                    String shape = (shapeAttr == null) ? "NONE" : shapeAttr.getNodeValue();
                     switch(shape) {
                     case "NONE":
                    	case "3D":      // 한글이 취소선 없음을 "3D" 로 저장하는 경우가 많다
