@@ -1875,12 +1875,13 @@ public class ConvTable {
         return rowHeight;
     }
 
+    /**
+     * 행 높이를 얻지 못한 행이 있는가. 행 높이는 최소 높이로 넣으므로 표 높이와 합이 달라도 쓴다
+     * (기존: 행 높이 합이 표 높이와 5% 넘게 다르면 모든 행 높이를 버렸다. 여러 쪽에 걸친 표는 표 높이가 첫 쪽 부분만이고,
+     *  셀에 그림 등이 있으면 셀 높이가 실제보다 작게 저장되어 있어, 이런 표의 행 높이가 모두 빠졌다)
+     */
     private static boolean hasNullRow(int[] rowHeight, int totalHeight) {
-        long sum = Arrays.stream(rowHeight).sum();
-        if (Math.abs(totalHeight-sum) > totalHeight*5/100)
-            return true;
-
-        long cnt = Arrays.stream(rowHeight).filter(w -> w == 0).count();
+        long cnt = Arrays.stream(rowHeight).filter(w -> w <= 0).count();
         if (cnt > 0)
             return true;
         else
