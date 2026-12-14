@@ -21,6 +21,7 @@ public class Ctrl_TextOverlay extends Ctrl {
     public String subText = "";    // 덧말: 덧말
     public int position;           // 덧말 위치: 0 위, 1 아래, 2 가운데
     public String circleType = ""; // 글자 겹침 테두리(HWPX 이름. HWP는 번호를 이름으로)
+    public boolean overlap;        // 글자 겹침: 글자를 한 자리에 겹친다(HWPX composeType OVERLAP, HWP 펼침 1). 아니면 나란히(SPREAD)
     public int startIdx = -1;      // HWP: 문단 글에서의 위치(글자 모양 구간 적용)
     public int charShapeId = -1;   // HWP: 위치의 글자 모양
 
@@ -48,6 +49,9 @@ public class Ctrl_TextOverlay extends Ctrl {
                     "SHAPE_RHOMBUS", "SHAPE_REVERSAL_RHOMBUS", "SHAPE_ROUNDED_RECTANGLE",
                     "SHAPE_EMPTY_CIRCULATE_TRIANGLE", "SHAPE_THIN_CIRCULATE_TRIANGLE", "SHAPE_THICK_CIRCULATE_TRIANGLE" };
             circleType = border < names.length ? names[border] : "";
+            if (pos[0] + 3 <= end) {
+                overlap = (buf[pos[0] + 2] & 0xFF) == 1;   // 테두리 · 내부 글자 크기(INT8) 뒤의 펼침
+            }
         }
         this.fullfilled = true;
     }
@@ -71,6 +75,8 @@ public class Ctrl_TextOverlay extends Ctrl {
             if (t != null) mainText = t.getNodeValue();
             Node ct = node.getAttributes().getNamedItem("circleType");
             if (ct != null) circleType = ct.getNodeValue();
+            Node type = node.getAttributes().getNamedItem("composeType");
+            overlap = type != null && "OVERLAP".equals(type.getNodeValue());
         }
         if (mainText == null) mainText = "";
         if (subText == null) subText = "";

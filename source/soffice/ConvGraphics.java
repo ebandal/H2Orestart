@@ -484,6 +484,12 @@ public class ConvGraphics {
                     if (png != null) graphic = png;
                 }
                 xPropSet.setPropertyValue("Graphic", graphic);
+                // 그림의 밝기 · 명암 · 효과(회색조 · 흑백) — 기존: 읽기만 하고 적용하지 않았다
+                if (pic.bright != 0) xPropSet.setPropertyValue("AdjustLuminance", Short.valueOf((short) Math.max(-100, Math.min(100, pic.bright))));
+                if (pic.contrast != 0) xPropSet.setPropertyValue("AdjustContrast", Short.valueOf((short) Math.max(-100, Math.min(100, pic.contrast))));
+                if (ImageAdjust.colorMode(pic.effect) != ImageAdjust.COLOR_MODE_STANDARD) {
+                    xPropSet.setPropertyValue("GraphicColorMode", com.sun.star.drawing.ColorMode.fromInt(ImageAdjust.colorMode(pic.effect)));
+                }
                 // 자른 그림: 원본 그림은 그대로 두고 자르기(GraphicCrop)로 보이는 부분만 정한다. HWPX 로 저장할 때 원본과
                 // 자르기를 그대로 쓸 수 있다 (기존: 픽셀을 잘라낸 PNG 로 바꿔 넣어 잘린 부분이 사라지고 JPEG 도 PNG 가 되었다.
                 // 자르지 않은 그림도 자르기 영역(전체)이 0 이 아니어서 모두 PNG 로 바뀌었다)
@@ -1241,7 +1247,9 @@ public class ConvGraphics {
             Fill imageFill = new Fill();
             imageFill.fillType = 0x02;
             imageFill.mode = ImageFillType.TOTAL;
-            imageFill.effect = 0;
+            imageFill.effect = pic.effect;      // 그림의 밝기 · 명암 · 효과를 채우기에도
+            imageFill.bright = pic.bright;
+            imageFill.contrast = pic.contrast;
             imageFill.binItemID = pic.binDataID;
             imageFill.alpha = 0;
             setFillStyle(wOuterContext, xPropsSet, imageFill);
@@ -3290,6 +3298,9 @@ public class ConvGraphics {
             XGraphicProvider xGraphicProvider
                 = UnoRuntime.queryInterface(XGraphicProvider.class, graphicProviderObject);
             byte[] imageAsByteArray = wContext.getBinBytes(fill.binItemID);
+            // 그림 채우기는 밝기 · 명암 · 효과 속성이 없어 그림에 적용해 넣는다
+            byte[] adjusted = ImageAdjust.apply(imageAsByteArray, fill.bright, fill.contrast, fill.effect);
+            if (adjusted != null) imageAsByteArray = adjusted;
             if (imageAsByteArray != null) {
                 PropertyValue[] v = new PropertyValue[2];
                 v[0] = new PropertyValue();
@@ -3297,7 +3308,7 @@ public class ConvGraphics {
                 v[0].Value = new ByteArrayToXInputStreamAdapter(imageAsByteArray);
                 v[1] = new PropertyValue();
                 v[1].Name = "MimeType";
-                String imageFormat = wContext.getBinFormat(fill.binItemID).toLowerCase();
+                String imageFormat = adjusted != null ? "png" : wContext.getBinFormat(fill.binItemID).toLowerCase();
                 switch (imageFormat) {
                 case "png":
                     v[1].Value = "image/png";

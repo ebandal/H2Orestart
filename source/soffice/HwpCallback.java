@@ -32,6 +32,8 @@ public class HwpCallback {
 	public void onAutoNumber(Ctrl_AutoNumber autoNumber, int paraStyleID, int paraShapeID) {};
 	public boolean onTab(String info) { return false; };
 	public boolean onText(String content,  int charShapeId, int charPos, boolean append) { return false; }
+	/** onText가 글을 넣은 곳(표 칸 · 각주 등). 글을 모으기만 하면(캡션 등) null */
+	public WriterContext textContext() { return null; }
 	public boolean onParaBreak() { return false; }
 	public TableFrame onTableWithFrame() { return tableFrame; }
 	public void changeTableFrame(TableFrame tableFrame) { this.tableFrame = tableFrame; }

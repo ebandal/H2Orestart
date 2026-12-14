@@ -145,6 +145,11 @@ public class ConvFootnote {
                         }
 
                         @Override
+                        public WriterContext textContext() {
+                            return context2;
+                        }
+
+                        @Override
                         public boolean onParaBreak() {
                             if (isLastPara == false) {
                                 HwpRecord_CharShape charShape = wContext.getCharShape(charShapeID[0]);

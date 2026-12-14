@@ -159,6 +159,19 @@ public class HwpParagraph {
     // 변경 추적 상태(0 없음, 1 넣은 글, 2 지운 글) — 표시는 글 묶음을 넘어 이어질 수 있다
     private int trackState = 0;
 
+    // 형광펜 색(0xRRGGBB, -1 없음) — hp:markpenBegin의 color부터 hp:markpenEnd까지
+    private int markpenColor = -1;
+
+    private void markpenMark(Node node) {
+        markpenColor = -1;
+        if ("hp:markpenBegin".equals(node.getNodeName()) && node.getAttributes() != null) {
+            Node color = node.getAttributes().getNamedItem("color");
+            if (color != null && color.getNodeValue().matches("#[0-9A-Fa-f]{6}")) {
+                markpenColor = Integer.parseInt(color.getNodeValue().substring(1), 16);
+            }
+        }
+    }
+
     private void trackMark(String name) {
         switch (name) {
         case "hp:insertBegin": trackState = 1; break;
@@ -211,6 +224,7 @@ public class HwpParagraph {
                         {
                             ParaText text = new ParaText("____", child.getNodeValue(), 0, charShapeId);
                             text.trackChange = trackState;
+                            text.markpen = markpenColor;
                             p.add(text);
                         }
                         break;
@@ -230,6 +244,7 @@ public class HwpParagraph {
                         break;
                     case "hp:markpenBegin":    // 134 page
                     case "hp:markpenEnd":
+                        markpenMark(child);
                         break;
                     case "hp:insertBegin":     // 변경 추적 — 넣은 글 · 지운 글을 한컴처럼 표시한다
                     case "hp:insertEnd":
@@ -351,8 +366,10 @@ public class HwpParagraph {
                 }
             }
             break;
-        case "hp:markpenBegin":     // 형광펜 · 제목 차례 표시는 내용이 아니다(형광펜 색은 그리지 않는다)
+        case "hp:markpenBegin":     // 형광펜은 다음 글부터 색을 칠한다. 제목 차례 표시는 내용이 아니다
         case "hp:markpenEnd":
+            markpenMark(node);
+            break;
         case "hp:titleMark":
             break;
         case "hp:insertBegin":

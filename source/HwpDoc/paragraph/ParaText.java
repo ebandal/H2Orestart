@@ -25,6 +25,7 @@ public class ParaText extends Ctrl {
     public int     startIdx;
     public int     charShapeId;
     public int     trackChange;    // 변경 추적 — 0 없음, 1 넣은 글, 2 지운 글
+    public int     markpen = -1;   // 형광펜 색(0xRRGGBB, HWPX) — -1 없음
 
     public ParaText(String ctrlId, String text, int startIdx) {
         super(ctrlId);

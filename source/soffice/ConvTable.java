@@ -331,7 +331,7 @@ public class ConvTable {
                         tableProps.setPropertyValue("BackColor", midColor);
                     }
                 } else if (tableBorderFill.fill.isImageFill()) {
-                    setBackGraphic(wContext, tableProps, tableBorderFill.fill.binItemID, backLocation(tableBorderFill.fill.mode));
+                    setBackGraphic(wContext, tableProps, tableBorderFill.fill, backLocation(tableBorderFill.fill.mode));
                 } else {
                     // 채우기가 없는 표는 투명(한컴과 같게). 기존 false는 기본색(투명)을 흰색으로 바꿔 쪽 배경 · 뒤의 그림 · 흰 글자를 가렸다
                     tableProps.setPropertyValue("BackTransparent", true);
@@ -517,7 +517,7 @@ public class ConvTable {
             // 표 칸은 도형 채우기(FillStyle)를 받지 않아 그림 바탕이 조용히 빠졌다(짙은 그림 바탕의 흰 글자 제목 칸이 안 보임).
             // 칸의 바탕 그림(BackGraphic)으로 넣는다
             try {
-                setBackGraphic(wContext, cellProps, borderFill.fill.binItemID, backLocation(borderFill.fill.mode));
+                setBackGraphic(wContext, cellProps, borderFill.fill, backLocation(borderFill.fill.mode));
             } catch (Exception e) {
                 log.log(Level.SEVERE, e.toString(), e);
             }
@@ -1543,6 +1543,11 @@ public class ConvTable {
                 }
 
                 @Override
+                public WriterContext textContext() {
+                    return childContext;
+                }
+
+                @Override
                 public boolean onParaBreak() {
                     if (isLastPara == false) {
                     	return false;
@@ -1901,7 +1906,8 @@ public class ConvTable {
             return false;
     }
     
-    private static void setBackGraphic(WriterContext wContext, XPropertySet xStyleProps, String binDataID, GraphicLocation location) throws Exception, HwpParseException {
+    private static void setBackGraphic(WriterContext wContext, XPropertySet xStyleProps, HwpRecord_BorderFill.Fill fill, GraphicLocation location) throws Exception, HwpParseException {
+        String binDataID = fill.binItemID;
         // image ByteArray로 그림 그리기
         Object graphicProviderObject = wContext.mMCF.createInstanceWithContext("com.sun.star.graphic.GraphicProvider", wContext.mContext);
         XGraphicProvider xGraphicProvider = UnoRuntime.queryInterface(XGraphicProvider.class, graphicProviderObject);
@@ -1911,6 +1917,12 @@ public class ConvTable {
 
         imageAsByteArray = wContext.getBinBytes(binDataID);
         imageType = wContext.getBinFormat(binDataID);
+        // 바탕 그림은 밝기 · 명암 · 효과 속성이 없어 그림에 적용해 넣는다
+        byte[] adjusted = ImageAdjust.apply(imageAsByteArray, fill.bright, fill.contrast, fill.effect);
+        if (adjusted != null) {
+            imageAsByteArray = adjusted;
+            imageType = "png";
+        }
 
         if (imageAsByteArray == null || imageAsByteArray.length == 0) {
             log.severe("Something Wrong!!!. skip drawing");

@@ -50,6 +50,7 @@ import HwpDoc.paragraph.Ctrl_PageNumPos;
 import HwpDoc.paragraph.Ctrl_SectionDef;
 import HwpDoc.paragraph.Ctrl_Table;
 import HwpDoc.paragraph.ParaText;
+import HwpDoc.paragraph.RangeTag;
 import HwpDoc.paragraph.Ctrl_Common.VRelTo;
 import HwpDoc.paragraph.Ctrl_Common.VertAlign;
 import HwpDoc.section.Page;
@@ -131,6 +132,7 @@ public class HwpRecurs {
                     // List<CharShape> charShapeList = para.charShapes.stream().filter(s -> s.start>=startIndex).collect(Collectors.toList());
                     // CharShape[] charShapes = charShapeList.toArray(new CharShape[charShapeList.size()]);
                     int charShapeId = ((ParaText)ctrl).charShapeId;
+                    WriterContext textContext = wContext;
                     if (callback==null || callback.onText(((ParaText)ctrl).text, charShapeId, startIndex, append)==false) {
                         insertParaString(wContext, 
                                          ((ParaText)ctrl).text, 
@@ -141,11 +143,16 @@ public class HwpRecurs {
                                          append, 
                                          callback==null?false:callback.firstParaAfterTable,
                                          step);
-                        if (((ParaText)ctrl).trackChange != 0) {
-                            markTrackChange(wContext, ((ParaText)ctrl).text, ((ParaText)ctrl).trackChange);
-                        }
                         oldParaShapeID = para.paraShapeID;
                         oldCharShapeID = (short) charShapeId;
+                    } else {
+                        textContext = callback.textContext();   // 표 칸 · 각주 등 — 글을 모으기만 하면 null
+                    }
+                    if (textContext != null) {
+                        if (((ParaText)ctrl).trackChange != 0) {
+                            markTrackChange(textContext, ((ParaText)ctrl).text, ((ParaText)ctrl).trackChange);
+                        }
+                        markpen(textContext, para, (ParaText)ctrl);
                     }
                     append = true;
                 }
@@ -324,14 +331,41 @@ public class HwpRecurs {
                     }
                     int charShapeId = overlay.charShapeId >= 0 ? overlay.charShapeId
                                     : overlay.runCharShapeId >= 0 ? overlay.runCharShapeId : oldCharShapeID;
+                    if (ConvCompose.needsShape(overlay)) {
+                        // 테두리(네모 · 세모 · 마름모 등)나 겹친 글자는 글자 자리의 도형으로 그린다 — 글은 도형 안의 글자로 남는다
+                        WriterContext textContext = wContext;
+                        if (callback==null || callback.onText("", charShapeId, Math.max(0, overlay.startIdx), append)==false) {
+                            insertParaString(wContext, "", para.lineSegs, para.paraStyleID, para.paraShapeID,
+                                             (short)charShapeId, append,
+                                             callback==null?false:callback.firstParaAfterTable, step);
+                            oldParaShapeID = para.paraShapeID;
+                            oldCharShapeID = (short) charShapeId;
+                        } else {
+                            textContext = callback.textContext();
+                        }
+                        if (textContext != null && ConvCompose.insert(textContext, overlay, charShapeId, step)) {
+                            append = true;
+                            break;
+                        }
+                        if (textContext == null && callback != null) {
+                            callback.onText(shown, charShapeId, Math.max(0, overlay.startIdx), true);
+                            append = true;
+                            break;
+                        }
+                    }
+                    WriterContext placed = wContext;
                     if (callback==null || callback.onText(shown, charShapeId, Math.max(0, overlay.startIdx), append)==false) {
                         insertParaString(wContext, shown, para.lineSegs, para.paraStyleID, para.paraShapeID,
                                          (short)charShapeId, append,
                                          callback==null?false:callback.firstParaAfterTable, step);
                         oldParaShapeID = para.paraShapeID;
                         oldCharShapeID = (short) charShapeId;
+                    } else {
+                        placed = callback.textContext();    // 표 칸 · 각주 등 — 글을 모으기만 하면 null
+                    }
+                    if (placed != null) {
                         if (Ctrl_TextOverlay_isDutmal(overlay) && !overlay.subText.isEmpty()) {
-                            setRuby(wContext, shown.length(), overlay.subText, overlay.position);
+                            setRuby(placed, shown.length(), overlay.subText, overlay.position);
                         }
                     }
                     append = true;
@@ -694,6 +728,55 @@ public class HwpRecurs {
         }
     }
     
+    /**
+     * 형광펜 — 방금 넣은 글 가운데 형광펜 구간에 글자 강조 색(CharHighlight)을 칠한다.
+     * HWPX는 글 묶음 전체의 색(hp:markpenBegin), HWP는 문단 영역 태그 종류 2(하위 24비트 COLORREF — BGR, 끝 위치는 포함하지 않음).
+     * 한컴 오피스는 형광펜을 화면에 보이고 인쇄에서는 선택 사항으로 둔다 — 열람 화면은 편집 화면과 같게 보인다.
+     */
+    private static void markpen(WriterContext wContext, HwpParagraph para, ParaText run) {
+        String content = ConvHypua2Unicode.hasHypua(run.text) ? ConvHypua2Unicode.convertText(run.text) : run.text;
+        int len = content.length();
+        if (len == 0) return;
+        if (run.markpen >= 0) {
+            highlight(wContext, len, 0, len, run.markpen);
+        }
+        if (para.rangeTags == null) return;
+        boolean exact = len == run.text.length();
+        for (RangeTag tag : para.rangeTags) {
+            if (((tag.tag >>> 24) & 0xFF) != 2) continue;
+            int from = Math.max(tag.startPos, run.startIdx) - run.startIdx;
+            int to = Math.min(tag.endPos, run.startIdx + run.text.length()) - run.startIdx;
+            if (from >= to) continue;
+            if (!exact) { from = 0; to = len; }     // 옛 한글 글자를 바꿔 길이가 달라지면 글 묶음 전체에
+            int bgr = tag.tag & 0xFFFFFF;
+            int rgb = (bgr & 0xFF) << 16 | (bgr & 0xFF00) | (bgr >> 16) & 0xFF;
+            highlight(wContext, len, from, to, rgb);
+        }
+    }
+
+    private static void highlight(WriterContext wContext, int len, int from, int to, int rgb) {
+        try {
+            XPropertySet insertProps = UnoRuntime.queryInterface(XPropertySet.class, wContext.mTextCursor);
+            Object before = insertProps.getPropertyValue("CharHighlight");
+            XTextCursor range = wContext.mText.createTextCursorByRange(wContext.mTextCursor.getEnd());
+            goLeft(range, len - to, false);
+            goLeft(range, to - from, true);
+            XPropertySet props = UnoRuntime.queryInterface(XPropertySet.class, range);
+            props.setPropertyValue("CharHighlight", Integer.valueOf(rgb));
+            insertProps.setPropertyValue("CharHighlight", before);
+        } catch (java.lang.Exception e) {
+            log.log(Level.SEVERE, e.toString(), e);
+        }
+    }
+
+    private static void goLeft(XTextCursor cursor, int count, boolean select) {
+        while (count > 0) {
+            short step = (short) Math.min(count, Short.MAX_VALUE);
+            cursor.goLeft(step, select);
+            count -= step;
+        }
+    }
+
     /**
      * 변경 추적 표시 — 방금 넣은 글에 한컴 오피스 미리보기와 같은 표시(빨간 글자, 넣은 글은 밑줄 · 지운 글은 취소선)를 한다.
      * 지운 글을 보통 글처럼 그리면 읽는 사람이 지운 내용을 지금 내용으로 오해한다.
