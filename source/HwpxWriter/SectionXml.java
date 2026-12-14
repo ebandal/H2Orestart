@@ -169,13 +169,17 @@ final class SectionXml {
           .append("\" lock=\"0\" dropcapstyle=\"None\" href=\"\" groupLevel=\"0\" instid=\"").append(id + 1)
           .append('"').append(shapeAttrs(s)).append('>');
         sb.append("<hp:offset x=\"0\" y=\"0\"/>");
-        sb.append("<hp:orgSz width=\"").append(s.width).append("\" height=\"").append(s.height).append("\"/>");
+        // 글맵시는 기준 크기(orgSz)에서 배율로 늘린다 (orgSz 를 현재 크기로 쓰면 한글이 글자를 가늘고 작게 그린다)
+        boolean art = s.kind == WShape.Kind.TEXTART;
+        int orgW = art ? s.artOrgWidth : s.width, orgH = art ? s.artOrgHeight : s.height;
+        sb.append("<hp:orgSz width=\"").append(orgW).append("\" height=\"").append(orgH).append("\"/>");
         sb.append("<hp:curSz width=\"").append(s.width).append("\" height=\"").append(s.height).append("\"/>");
         sb.append("<hp:flip horizontal=\"0\" vertical=\"0\"/>");
         sb.append("<hp:rotationInfo angle=\"0\" centerX=\"").append(s.width / 2).append("\" centerY=\"").append(s.height / 2)
           .append("\" rotateimage=\"1\"/>");
         sb.append("<hp:renderingInfo><hc:transMatrix e1=\"1\" e2=\"0\" e3=\"0\" e4=\"0\" e5=\"1\" e6=\"0\"/>")
-          .append("<hc:scaMatrix e1=\"1\" e2=\"0\" e3=\"0\" e4=\"0\" e5=\"1\" e6=\"0\"/>")
+          .append("<hc:scaMatrix e1=\"").append(art ? scale(s.width, orgW) : "1").append("\" e2=\"0\" e3=\"0\" e4=\"0\" e5=\"")
+          .append(art ? scale(s.height, orgH) : "1").append("\" e6=\"0\"/>")
           .append("<hc:rotMatrix e1=\"1\" e2=\"0\" e3=\"0\" e4=\"0\" e5=\"1\" e6=\"0\"/></hp:renderingInfo>");
         if (s.kind == WShape.Kind.PICTURE) {
             if (!"NONE".equals(s.lineStyle)) {
@@ -227,6 +231,17 @@ final class SectionXml {
                       .append("\" x2=\"").append(b[0]).append("\" y2=\"").append(b[1]).append("\"/>");
                 }
             }
+        } else if (s.kind == WShape.Kind.TEXTART) {
+            // 글맵시: 채우기 색이 글자 색. 기준 좌표(pt0~pt3)는 기준 크기(orgSz)의 네 모서리
+            sb.append("<hp:lineShape color=\"#000000\" width=\"0\" style=\"NONE\" endCap=\"ROUND\" headStyle=\"NORMAL\" tailStyle=\"NORMAL\" headfill=\"0\" tailfill=\"0\" headSz=\"SMALL_SMALL\" tailSz=\"SMALL_SMALL\" outlineStyle=\"INNER\" alpha=\"0\"/>");
+            fillBrush(sb, s);
+            sb.append("<hp:shadow type=\"NONE\" color=\"#B2B2B2\" offsetX=\"0\" offsetY=\"0\" alpha=\"0\"/>");
+            points(sb, s.artOrgWidth, s.artOrgHeight);
+            sb.append("<hp:textartPr fontName=\"").append(Xml.esc(s.artFontName)).append("\" fontStyle=\"").append(Xml.esc(s.artFontStyle))
+              .append("\" fontType=\"").append(Xml.esc(s.artFontType)).append("\" textShape=\"").append(Xml.esc(s.artTextShape))
+              .append("\" lineSpacing=\"").append(s.artLineSpacing).append("\" charSpacing=\"").append(s.artCharSpacing)
+              .append("\" align=\"").append(Xml.esc(s.artAlign)).append("\">")
+              .append("<hp:shadow type=\"NONE\" color=\"#B2B2B2\" offsetX=\"0\" offsetY=\"0\" alpha=\"0\"/></hp:textartPr>");
         } else if (s.kind == WShape.Kind.LINE || s.kind == WShape.Kind.RECT) {
             // 선, 글 없는 사각형
             sb.append("<hp:lineShape color=\"").append(Xml.color(s.lineColor)).append("\" width=\"").append(s.lineWidth)
@@ -358,6 +373,7 @@ final class SectionXml {
         case ARC:       return "hp:arc";
         case POLYGON:   return "hp:polygon";
         case CURVE:     return "hp:curve";
+        case TEXTART:   return "hp:textart";
         default:        return "hp:rect";
         }
     }
@@ -371,6 +387,8 @@ final class SectionXml {
         case ARC:       return " type=\"" + s.arcType + "\"";
         case POLYGON:
         case CURVE:     return "";
+        // 줄 바꿈은 한글처럼 기호 문자 ␍␊ 로 쓴다
+        case TEXTART:   return " text=\"" + Xml.esc(s.artText.replace("\n", "\u240D\u240A")) + "\"";
         default:        return " ratio=\"0\"";
         }
     }
@@ -383,8 +401,14 @@ final class SectionXml {
         case ARC:       return "호입니다.";
         case POLYGON:   return "다각형입니다.";
         case CURVE:     return "곡선입니다.";
+        case TEXTART:   return "글맵시입니다.";
         default:        return "사각형입니다.";
         }
+    }
+
+    /** 배율 (소수 6자리, 한글 출력과 같은 꼴) */
+    private static String scale(int cur, int org) {
+        return String.format(java.util.Locale.ROOT, "%.6f", org == 0 ? 1.0 : (double) cur / org);
     }
 
     private static void points(StringBuilder sb, int w, int h) {

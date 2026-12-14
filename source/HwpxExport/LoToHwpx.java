@@ -1384,6 +1384,51 @@ public class LoToHwpx {
         return true;
     }
 
+    /** 글맵시 (가져오기 ConvGraphics.insertTextArt 의 역): 글자, 글꼴, 색은 도형에서, 모양 정보는 설명에서 */
+    private static void textArt(com.sun.star.text.XText st, String desc, WShape s) throws com.sun.star.uno.Exception {
+        s.artText = st.getString().replace("\r\n", "\n").replace('\r', '\n');
+        com.sun.star.text.XTextCursor c = st.createTextCursor();
+        c.gotoStart(false);
+        XPropertySet cp = UnoRuntime.queryInterface(XPropertySet.class, c);
+        String font = (String) cp.getPropertyValue("CharFontNameAsian");
+        if (font == null || font.isEmpty()) font = (String) cp.getPropertyValue("CharFontName");
+        if (font != null && !font.isEmpty()) s.artFontName = font;
+        s.fillColor = ((Integer) cp.getPropertyValue("CharColor")) & 0xFFFFFF;
+        Object adj = cp.getPropertyValue("ParaAdjust");
+        int a = adj instanceof Number ? ((Number) adj).intValue() : 0;
+        s.artAlign = a == com.sun.star.style.ParagraphAdjust.RIGHT.getValue() ? "RIGHT"
+                   : a == com.sun.star.style.ParagraphAdjust.CENTER.getValue() ? "CENTER"
+                   : a == com.sun.star.style.ParagraphAdjust.BLOCK.getValue() ? "FULL" : "LEFT";
+        for (String kv : desc.split(";")) {
+            int eq = kv.indexOf('=');
+            if (eq <= 0) continue;
+            String k = kv.substring(0, eq), v = kv.substring(eq + 1);
+            if (v.isEmpty()) continue;
+            try {
+                switch (k) {
+                case "textShape":   s.artTextShape = v; break;
+                case "fontType":    s.artFontType = v; break;
+                case "fontStyle":   s.artFontStyle = v; break;
+                case "lineSpacing": s.artLineSpacing = Integer.parseInt(v); break;
+                case "charSpacing": s.artCharSpacing = Integer.parseInt(v); break;
+                case "align":       s.artAlign = v; break;
+                case "orgSz": {
+                    String[] wh = v.split(",");
+                    int ow = Integer.parseInt(wh[0]), oh = Integer.parseInt(wh[1]);
+                    if (ow > 0 && oh > 0) {
+                        s.artOrgWidth = ow;
+                        s.artOrgHeight = oh;
+                    }
+                    break;
+                }
+                default: break;
+                }
+            } catch (NumberFormatException e) {
+                // 남긴 값이 깨졌으면 기본값
+            }
+        }
+    }
+
     /** 그림(TextGraphicObject) 또는 글상자(TextFrame). 다른 개체는 null */
     private WShape shape(Object obj) throws com.sun.star.uno.Exception {
         XServiceInfo si = UnoRuntime.queryInterface(XServiceInfo.class, obj);
@@ -1416,7 +1461,15 @@ public class LoToHwpx {
             }
         } else if (si.supportsService("com.sun.star.drawing.RectangleShape")) {
             com.sun.star.text.XText st = UnoRuntime.queryInterface(com.sun.star.text.XText.class, obj);
-            if (st != null && !st.getString().isEmpty()) return null;     // 글이 든 도형은 아직 쓰지 않는다
+            String desc = op.getPropertySetInfo().hasPropertyByName("Description") ? (String) op.getPropertyValue("Description") : "";
+            String name = op.getPropertySetInfo().hasPropertyByName("Name") ? (String) op.getPropertyValue("Name") : "";
+            if (name != null && name.startsWith(soffice.ConvGraphics.UNSUPPORTED_OVERLAY)) return null;   // 글맵시 위 표시
+            if (desc != null && desc.startsWith(soffice.ConvGraphics.TEXTART_MARK) && st != null) {
+                s = new WShape(WShape.Kind.TEXTART);
+                textArt(st, desc, s);
+            } else if (st != null && !st.getString().isEmpty()) {
+                return null;     // 글이 든 도형은 아직 쓰지 않는다
+            } else {
             Object fs = op.getPropertyValue("FillStyle");
             if (fs == com.sun.star.drawing.FillStyle.BITMAP) {
                 // 그림으로 채운 사각형: 가져오기가 묶음 안의 그림을 이렇게 만든다 (ConvGraphics.insertPictureRECTAGLE).
@@ -1440,6 +1493,7 @@ public class LoToHwpx {
                 s = new WShape(WShape.Kind.RECT);
                 drawLine(op, s);
                 fill(op, s);
+            }
             }
         } else if (si.supportsService("com.sun.star.drawing.EllipseShape")) {
             // 타원, 또는 호/부채꼴/활 (가져오기 insertELLIPSE, insertARC 의 역)

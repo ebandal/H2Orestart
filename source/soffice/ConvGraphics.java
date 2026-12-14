@@ -107,6 +107,7 @@ import HwpDoc.paragraph.Ctrl_ShapeCurve;
 import HwpDoc.paragraph.Ctrl_ShapeEllipse;
 import HwpDoc.paragraph.Ctrl_ShapeLine;
 import HwpDoc.paragraph.Ctrl_ShapeOle;
+import HwpDoc.paragraph.Ctrl_ShapeTextArt;
 import HwpDoc.paragraph.Ctrl_ShapeConnectLine;
 import HwpDoc.paragraph.Ctrl_ShapePic;
 import HwpDoc.paragraph.Ctrl_ShapePolygon;
@@ -217,8 +218,10 @@ public class ConvGraphics {
         case "noc$": // 묶음 개체
             insertMulti(wContext, (Ctrl_Container) obj, step);
             break;
-        case "tat$": // 글맵시 -> 폰트워크
-            insertDummyTextFrame(wContext, (Ctrl_GeneralShape) obj, step);
+        case "tat$": // 글맵시: 일반 글꼴의 글자를 상자 크기에 맞춰 늘리고, 그 위에 반투명 "Unsupported Object" 표시
+            if (!insertTextArt(wContext, (Ctrl_ShapeTextArt) obj, step)) {
+                insertDummyTextFrame(wContext, (Ctrl_GeneralShape) obj, step);
+            }
             break;
         case "elo$": // OLE: 개체에 저장된 미리보기 그림을 그린다. 없으면 대체 상자
             if (!insertOLE(wContext, (Ctrl_ShapeOle) obj, step)) {
@@ -893,6 +896,158 @@ public class ConvGraphics {
         } catch (SkipDrawingException e) {
             log.log(Level.SEVERE, e.toString(), e);
         }
+    }
+
+    /** 글맵시 위에 덮는 반투명 표시 도형의 이름 (HWPX 로 저장할 때 건너뛴다) */
+    public static final String UNSUPPORTED_OVERLAY = "H2Orestart:unsupported";
+    /** 글맵시 글자 도형의 설명 앞머리. 뒤에 한글 모양 정보를 남겨 HWPX 로 저장할 때 글맵시로 쓴다 */
+    public static final String TEXTART_MARK = "H2Orestart:textart";
+
+    /**
+     * 글맵시. LibreOffice 폰트워크는 한글 글자를 틀 모양대로 휘지 못하므로 쓰지 않는다.
+     * 글맵시 글꼴의 일반 글자를 상자 크기에 맞춰 늘려 그리고(TextFitToSize), 위에 반투명 "Unsupported Object" 를 덮는다.
+     * 글자 정보가 없으면(HWP: 글맵시 레코드 형식이 공개되지 않음) false.
+     */
+    private static boolean insertTextArt(WriterContext wContext, Ctrl_ShapeTextArt art, int step) {
+        if (art.text == null || art.text.isEmpty() || art.nGrp > 0) {
+            return false;
+        }
+        try {
+            int[] sz = getShapeSize(art);
+            Size size = new Size(Transform.translateHwp2Office(sz[0]), Transform.translateHwp2Office(sz[1]));
+            XText xText = wContext.mTextCursor.getText();
+
+            // 글자
+            Object oText = wContext.mMSF.createInstance("com.sun.star.drawing.RectangleShape");
+            XShape xTextShape = UnoRuntime.queryInterface(XShape.class, oText);
+            xTextShape.setSize(size);
+            XPropertySet tp = UnoRuntime.queryInterface(XPropertySet.class, oText);
+            tp.setPropertyValue("AnchorType", TextContentAnchorType.AT_PARAGRAPH);
+            setPosition(tp, art, 0, 0);
+            xText.insertTextContent(wContext.mTextCursor, UnoRuntime.queryInterface(XTextContent.class, oText), false);
+            setWrapStyle(tp, art);
+            tp.setPropertyValue("FillStyle", FillStyle.NONE);
+            tp.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.NONE);
+            tp.setPropertyValue("LeftMargin", 0);
+            tp.setPropertyValue("RightMargin", 0);
+            tp.setPropertyValue("TopMargin", 0);
+            tp.setPropertyValue("BottomMargin", 0);
+            tp.setPropertyValue("TextAutoGrowHeight", false);
+            tp.setPropertyValue("TextAutoGrowWidth", false);
+            // 글자 크기는 상자에 맞춰 계산한다 (늘리기 PROPORTIONAL 은 글자 사이가 벌어지고 끝 글자가 상자를 넘었다).
+            // 계산이 커서 넘치면 LibreOffice 가 줄인다
+            tp.setPropertyValue("TextFitToSize", TextFitToSizeType.AUTOFIT);
+            tp.setPropertyValue("TextWordWrap", false);     // 글맵시 줄은 저장된 줄 바꿈만
+            tp.setPropertyValue("TextVerticalAdjust", TextVerticalAdjust.CENTER);
+            tp.setPropertyValue("TextHorizontalAdjust", TextHorizontalAdjust.BLOCK);
+            tp.setPropertyValue("Description", TEXTART_MARK + ";textShape=" + nz(art.textShape) + ";fontType=" + nz(art.fontType)
+                    + ";fontStyle=" + nz(art.fontStyle) + ";lineSpacing=" + art.lineSpacing + ";charSpacing=" + art.spacing
+                    + ";align=" + nz(art.align) + ";orgSz=" + art.iniWidth + "," + art.iniHeight);
+
+            XText shapeText = UnoRuntime.queryInterface(XText.class, oText);
+            // HWPX 는 줄 바꿈을 기호 문자 ␍␊ (U+240D U+240A) 로 저장한다
+            String artText = art.text.replace("\u240D\u240A", "\n").replace("\r\n", "\n")
+                    .replace('\u240D', '\n').replace('\u240A', '\n').replace('\r', '\n');
+            shapeText.setString(artText);
+            XTextCursor c = shapeText.createTextCursor();
+            c.gotoStart(false);
+            c.gotoEnd(true);
+            XPropertySet cp = UnoRuntime.queryInterface(XPropertySet.class, c);
+            if (art.fontName != null && !art.fontName.isEmpty()) {
+                cp.setPropertyValue("CharFontName", art.fontName);
+                cp.setPropertyValue("CharFontNameAsian", art.fontName);
+                cp.setPropertyValue("CharFontNameComplex", art.fontName);
+            }
+            String style = art.fontStyle == null ? "" : art.fontStyle.toUpperCase();
+            if (style.contains("진하게") || style.contains("BOLD")) {
+                cp.setPropertyValue("CharWeight", com.sun.star.awt.FontWeight.BOLD);
+                cp.setPropertyValue("CharWeightAsian", com.sun.star.awt.FontWeight.BOLD);
+            }
+            if (style.contains("기울임") || style.contains("ITALIC")) {
+                cp.setPropertyValue("CharPosture", com.sun.star.awt.FontSlant.ITALIC);
+                cp.setPropertyValue("CharPostureAsian", com.sun.star.awt.FontSlant.ITALIC);
+            }
+            cp.setPropertyValue("CharHeight", textArtFontSize(artText, art, sz[0], sz[1]));
+            cp.setPropertyValue("CharHeightAsian", textArtFontSize(artText, art, sz[0], sz[1]));
+            cp.setPropertyValue("CharHeightComplex", textArtFontSize(artText, art, sz[0], sz[1]));
+            // 글맵시의 채우기 색이 글자 색이다
+            int color = 0x000000;
+            if (art.fill != null && art.fill.isColorFill()) {
+                color = art.fill.faceColor & 0xFFFFFF;
+            }
+            cp.setPropertyValue("CharColor", color);
+            ParagraphAdjust adjust = ParagraphAdjust.LEFT;
+            if ("RIGHT".equals(art.align)) adjust = ParagraphAdjust.RIGHT;
+            else if ("CENTER".equals(art.align)) adjust = ParagraphAdjust.CENTER;
+            else if ("FULL".equals(art.align) || "TABLE".equals(art.align)) adjust = ParagraphAdjust.BLOCK;
+            cp.setPropertyValue("ParaAdjust", adjust);
+
+            // 반투명 표시: 문서 배치에 영향을 주지 않고(글 뒤/앞 통과) 인쇄하지 않는다
+            Object oMark = wContext.mMSF.createInstance("com.sun.star.drawing.RectangleShape");
+            XShape xMark = UnoRuntime.queryInterface(XShape.class, oMark);
+            xMark.setSize(size);
+            XPropertySet mp = UnoRuntime.queryInterface(XPropertySet.class, oMark);
+            mp.setPropertyValue("AnchorType", TextContentAnchorType.AT_PARAGRAPH);
+            setPosition(mp, art, 0, 0);
+            xText.insertTextContent(wContext.mTextCursor, UnoRuntime.queryInterface(XTextContent.class, oMark), false);
+            mp.setPropertyValue("Surround", WrapTextMode.THROUGH);
+            mp.setPropertyValue("Opaque", true);
+            mp.setPropertyValue("Name", UNSUPPORTED_OVERLAY);
+            mp.setPropertyValue("Printable", false);
+            mp.setPropertyValue("FillStyle", FillStyle.SOLID);
+            mp.setPropertyValue("FillColor", 0x808080);
+            mp.setPropertyValue("FillTransparence", (short) 70);
+            mp.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.DASH);
+            mp.setPropertyValue("LineColor", 0x808080);
+            mp.setPropertyValue("TextVerticalAdjust", TextVerticalAdjust.CENTER);
+            mp.setPropertyValue("TextHorizontalAdjust", TextHorizontalAdjust.CENTER);
+            XText markText = UnoRuntime.queryInterface(XText.class, oMark);
+            markText.setString("Unsupported Object");
+            XTextCursor mc = markText.createTextCursor();
+            mc.gotoStart(false);
+            mc.gotoEnd(true);
+            XPropertySet mcp = UnoRuntime.queryInterface(XPropertySet.class, mc);
+            mcp.setPropertyValue("CharColor", 0x404040);
+            mcp.setPropertyValue("CharHeight", 9.0f);
+
+            if (wContext.version >= 72) {
+                xText.insertString(wContext.mTextCursor, " ", false);
+            }
+            wContext.mTextCursor.gotoEnd(false);
+            if (art.nGrp == 0) {
+                ++autoNum;
+            }
+            return true;
+        } catch (com.sun.star.uno.Exception e) {
+            log.log(Level.WARNING, e.toString(), e);
+        } catch (SkipDrawingException e) {
+            log.log(Level.WARNING, e.toString(), e);
+        }
+        return false;
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s.replace(";", "");
+    }
+
+    /** 글맵시 글자가 상자(hwpunit)를 채우는 글자 크기(pt). 글꼴이 없으면 Java 기본 글꼴로 잰다 */
+    static float textArtFontSize(String text, Ctrl_ShapeTextArt art, int boxWidth, int boxHeight) {
+        String style = art.fontStyle == null ? "" : art.fontStyle.toUpperCase();
+        int awtStyle = (style.contains("진하게") || style.contains("BOLD") ? java.awt.Font.BOLD : 0)
+                     | (style.contains("기울임") || style.contains("ITALIC") ? java.awt.Font.ITALIC : 0);
+        java.awt.Font font = new java.awt.Font(art.fontName == null ? java.awt.Font.SERIF : art.fontName, awtStyle, 100);
+        java.awt.font.FontRenderContext frc = new java.awt.font.FontRenderContext(null, true, true);
+        String[] lines = text.split("\n", -1);
+        double maxWidth = 1;
+        for (String line : lines) {
+            maxWidth = Math.max(maxWidth, font.getStringBounds(line.isEmpty() ? " " : line, frc).getWidth());
+        }
+        java.awt.font.LineMetrics lm = font.getLineMetrics("가Ag", frc);
+        double lineHeight = lm.getAscent() + lm.getDescent() + lm.getLeading();
+        double byWidth = boxWidth / 100.0 * 100.0 / maxWidth;               // hwpunit/100 = pt
+        double byHeight = boxHeight / 100.0 * 100.0 / (lineHeight * lines.length);
+        double pt = Math.min(byWidth, byHeight) * 0.95;
+        return (float) Math.max(1.0, Math.floor(pt * 10) / 10);
     }
 
     private static void insertDummyTextFrame(WriterContext wContext, Ctrl_GeneralShape shape, int step) {

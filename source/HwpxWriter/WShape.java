@@ -24,7 +24,7 @@ import java.util.List;
  */
 public class WShape {
     /** 그림, 글상자, 선, 사각형(글 없음), 타원, 호, 다각형, 곡선 */
-    public enum Kind { PICTURE, TEXTBOX, LINE, RECT, ELLIPSE, ARC, POLYGON, CURVE }
+    public enum Kind { PICTURE, TEXTBOX, LINE, RECT, ELLIPSE, ARC, POLYGON, CURVE, TEXTART }
 
     public final Kind kind;
     public int width;
@@ -67,6 +67,19 @@ public class WShape {
     public int lineWidth;
     /** 채우기 색. null 이면 채우지 않음 */
     public Integer fillColor;
+
+    /** 글맵시: 내용(줄 바꿈은 \n), 글꼴, 모양 정보 (가져오기가 남긴 값, 없으면 한글 기본값) */
+    public String artText = "";
+    public String artFontName = "함초롬바탕";
+    public String artFontStyle = "REGULAR";
+    public String artFontType = "TTF";
+    public String artTextShape = "WAVE1";
+    public int artLineSpacing = 120;
+    public int artCharSpacing = 100;
+    public String artAlign = "LEFT";
+    /** 글맵시 기준 크기(orgSz). 한글은 글자 모양을 이 크기로 만들고 배율(scaMatrix)로 늘린다. 한글이 새로 만드는 글맵시는 50 mm 정사각형 */
+    public int artOrgWidth = 14173;
+    public int artOrgHeight = 14173;
     /** 그러데이션 채우기 종류 (LINEAR, RADIAL, CONICAL, SQUARE). null 이면 그러데이션이 아님 */
     public String gradType;
     /** 기울임(도), 가로/세로 중심, 번짐 정도 */
