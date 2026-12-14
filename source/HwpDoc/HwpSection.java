@@ -116,7 +116,8 @@ public class HwpSection {
             int size =  (header&0xFFF00000)>>>20;	// 12 bits (20-31 bit)
             
             if (level>0) {
-                HwpParagraph para = paraList.stream().reduce((a,b)->b).get();
+                // 마지막 문단 (stream 으로 끝까지 훑으면 문단 수의 제곱에 비례해 느려진다)
+                HwpParagraph para = paraList.get(paraList.size() - 1);
                 off += parseRecurse(para, level, buf, off, version);
             } else {
                 
@@ -503,7 +504,8 @@ public class HwpSection {
                             offset += parseRecurse(newPara, level, buf, offset, version);
                         } else {
                             // 마지막 cell 내 para list에 PARA 추가
-                            TblCell cell = ((Ctrl_Table) ctrl).cells.stream().reduce((a, b) -> b).get();
+                            List<TblCell> cells = ((Ctrl_Table) ctrl).cells;
+                            TblCell cell = cells.get(cells.size() - 1);
                             if (cell.paras == null)
                                 cell.paras = new ArrayList<CellParagraph>();
                             CellParagraph newPara = new CellParagraph();
