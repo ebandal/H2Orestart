@@ -106,6 +106,7 @@ import HwpDoc.paragraph.Ctrl_ShapeArc;
 import HwpDoc.paragraph.Ctrl_ShapeCurve;
 import HwpDoc.paragraph.Ctrl_ShapeEllipse;
 import HwpDoc.paragraph.Ctrl_ShapeLine;
+import HwpDoc.paragraph.Ctrl_ShapeOle;
 import HwpDoc.paragraph.Ctrl_ShapeConnectLine;
 import HwpDoc.paragraph.Ctrl_ShapePic;
 import HwpDoc.paragraph.Ctrl_ShapePolygon;
@@ -217,8 +218,12 @@ public class ConvGraphics {
             insertMulti(wContext, (Ctrl_Container) obj, step);
             break;
         case "tat$": // 글맵시 -> 폰트워크
-        case "elo$": // OLE
             insertDummyTextFrame(wContext, (Ctrl_GeneralShape) obj, step);
+            break;
+        case "elo$": // OLE: 개체에 저장된 미리보기 그림을 그린다. 없으면 대체 상자
+            if (!insertOLE(wContext, (Ctrl_ShapeOle) obj, step)) {
+                insertDummyTextFrame(wContext, (Ctrl_GeneralShape) obj, step);
+            }
             break;
         default:
             break;
@@ -681,6 +686,90 @@ public class ConvGraphics {
             log.log(Level.SEVERE, e.toString(), e);
         }
 
+    }
+
+    /**
+     * OLE 개체(엑셀 표, 차트 등)를 개체에 저장된 미리보기 그림으로 그린다 (OlePreview).
+     * @return 그림을 넣었으면 true. 미리보기가 없거나 그림을 넣기 전에 실패하면 false (호출한 쪽이 대체 상자를 넣는다)
+     */
+    private static boolean insertOLE(WriterContext wContext, Ctrl_ShapeOle ole, int step) throws HwpParseException {
+        HwpDoc.OLEdoc.OlePreview.Image preview = HwpDoc.OLEdoc.OlePreview.extract(wContext.getBinBytes(ole.binDataID), wContext.userHomeDir);
+        if (preview == null) {
+            log.fine("OLE " + ole.binDataID + ": no preview");
+            return false;
+        }
+        boolean hasCaption = ole.caption == null ? false : ole.caption.size() == 0 ? false : true;
+        try {
+            Object graphicProviderObject = wContext.mMCF
+                    .createInstanceWithContext("com.sun.star.graphic.GraphicProvider", wContext.mContext);
+            XGraphicProvider xGraphicProvider = UnoRuntime.queryInterface(XGraphicProvider.class, graphicProviderObject);
+            PropertyValue[] v = new PropertyValue[2];
+            v[0] = new PropertyValue();
+            v[0].Name = "InputStream";
+            v[0].Value = new ByteArrayToXInputStreamAdapter(preview.data);
+            v[1] = new PropertyValue();
+            v[1].Name = "MimeType";
+            v[1].Value = "wmf".equals(preview.format) ? "image/x-wmf" : "emf".equals(preview.format) ? "image/x-emf" : "image/bmp";
+            XGraphic graphic = xGraphicProvider.queryGraphic(v);
+            if (graphic == null) {
+                log.warning("OLE " + ole.binDataID + ": cannot load preview (" + preview.format + ")");
+                return false;
+            }
+
+            XTextFrame xFrame = null;
+            XText xFrameText = null;
+            XTextCursor xFrameCursor = null;
+            if (hasCaption) {
+                xFrame = makeOuterFrame(wContext, ole, false, step);
+                xFrameText = xFrame.getText();
+                xFrameCursor = xFrameText.createTextCursor();
+            }
+
+            Object textGraphicObject = wContext.mMSF.createInstance("com.sun.star.text.TextGraphicObject");
+            XTextContent xTextContent = (XTextContent) UnoRuntime.queryInterface(XTextContent.class, textGraphicObject);
+            XPropertySet xPropSet = (XPropertySet) UnoRuntime.queryInterface(XPropertySet.class, textGraphicObject);
+            xPropSet.setPropertyValue("Graphic", graphic);
+
+            if (hasCaption) {
+                xPropSet.setPropertyValue("AnchorType", TextContentAnchorType.AS_CHARACTER);
+                xPropSet.setPropertyValue("VertOrient", VertOrientation.CENTER);
+                xPropSet.setPropertyValue("VertOrientRelation", RelOrientation.TEXT_LINE);
+                xPropSet.setPropertyValue("HoriOrient", HoriOrientation.CENTER);
+                xPropSet.setPropertyValue("HoriOrientRelation", RelOrientation.PRINT_AREA);
+            } else {
+                setPosition(xPropSet, ole, 0, 0);
+            }
+            setWrapStyle(xPropSet, ole);
+
+            // 위치를 잡은 후에 크기를 조정한다 (개체 공통 속성의 크기)
+            xPropSet.setPropertyValue("Width", Transform.translateHwp2Office(Math.abs(ole.width)));
+            xPropSet.setPropertyValue("Height", Transform.translateHwp2Office(Math.abs(ole.height)));
+
+            if (hasCaption) {
+                xFrameText.insertTextContent(xFrameCursor, xTextContent, true);
+                xFrameText.insertControlCharacter(xFrameCursor, ControlCharacter.PARAGRAPH_BREAK, false);
+            } else {
+                wContext.mText.insertTextContent(wContext.mTextCursor, xTextContent, true);
+                if (wContext.version >= 72) {
+                    TextContentAnchorType anchorType = (TextContentAnchorType) xPropSet.getPropertyValue("AnchorType");
+                    if (anchorType == TextContentAnchorType.AT_PARAGRAPH) {
+                        wContext.mText.insertString(wContext.mTextCursor, " ", false);
+                    }
+                }
+            }
+            if (ole.nGrp == 0) {
+                ++autoNum;
+            }
+            if (hasCaption) {
+                addCaptionString(wContext, xFrameText, xFrameCursor, ole, step);
+            }
+        } catch (com.sun.star.uno.Exception e) {
+            // 그림을 이미 넣은 뒤의 오류일 수 있으므로 대체 상자를 겹쳐 넣지 않는다
+            log.log(Level.SEVERE, e.toString(), e);
+        } catch (SkipDrawingException e) {
+            log.log(Level.SEVERE, e.toString(), e);
+        }
+        return true;
     }
 
     private static void insertMulti(WriterContext wContext, Ctrl_Container container, int step) throws HwpParseException {
