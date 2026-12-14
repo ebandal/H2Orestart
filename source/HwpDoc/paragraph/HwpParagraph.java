@@ -156,6 +156,17 @@ public class HwpParagraph {
         }
     }
 
+    // 변경 추적 상태(0 없음, 1 넣은 글, 2 지운 글) — 표시는 글 묶음을 넘어 이어질 수 있다
+    private int trackState = 0;
+
+    private void trackMark(String name) {
+        switch (name) {
+        case "hp:insertBegin": trackState = 1; break;
+        case "hp:deleteBegin": trackState = 2; break;
+        default: trackState = 0; break;
+        }
+    }
+
     private void parseHwpParagraph(Node node, int charShapeId, int version, IContext context) throws NotImplementedException {
 
         if (p == null) {
@@ -197,7 +208,11 @@ public class HwpParagraph {
                     Node child = nodeList.item(j);
                     switch(child.getNodeName()) {
                     case "#text":
-                        p.add(new ParaText("____", child.getNodeValue(), 0, charShapeId));
+                        {
+                            ParaText text = new ParaText("____", child.getNodeValue(), 0, charShapeId);
+                            text.trackChange = trackState;
+                            p.add(text);
+                        }
                         break;
                     // 탭/줄바꿈/특수 공백도 그 run 의 글자 모양을 갖는다 (기존: 0번 글자 모양이 적용됨)
                     case "hp:lineBreak":
@@ -216,11 +231,13 @@ public class HwpParagraph {
                     case "hp:markpenBegin":    // 134 page
                     case "hp:markpenEnd":
                         break;
-                    case "hp:titleMark":
-                    case "hp:insertBegin":
+                    case "hp:insertBegin":     // 변경 추적 — 넣은 글 · 지운 글을 한컴처럼 표시한다
                     case "hp:insertEnd":
                     case "hp:deleteBegin":
                     case "hp:deleteEnd":
+                        trackMark(child.getNodeName());
+                        break;
+                    case "hp:titleMark":
                         if (log.isLoggable(Level.FINE)) {
                             throw new NotImplementedException("hp:t");
                         }
@@ -297,29 +314,52 @@ public class HwpParagraph {
             p.add(ctrl);
             ctrl.runCharShapeId = charShapeId;
             break;
-        case "hp:compose":
-        case "hp:dutmal":
-        case "hp:btn":
-        case "hp:radioBtn":
-        case "hp:checkBtn":
-        case "hp:comboBox":
-        case "hp:edit":
-        case "hp:listBox":
-        case "hp:scrollBar":
+        case "hp:compose":  // 글자 겹침의 글을 그린다 (기존: 건너뛰어 글이 사라졌다)
+            {
+                Ctrl_TextOverlay overlay = new Ctrl_TextOverlay(Ctrl_TextOverlay.COMPOSE, node, version);
+                overlay.runCharShapeId = charShapeId;
+                p.add(overlay);
+            }
+            break;
+        case "hp:dutmal":   // 덧말의 본말 · 덧말을 그린다 (기존: 건너뛰어 본말까지 사라졌다)
+            {
+                Ctrl_TextOverlay overlay = new Ctrl_TextOverlay(Ctrl_TextOverlay.DUTMAL, node, version);
+                overlay.runCharShapeId = charShapeId;
+                p.add(overlay);
+            }
             break;
         case "hp:switch":
             {
+                // hp:case는 특정 기능(예: OOXML 차트)을 아는 프로그램용이고, hp:default는 모르는 프로그램이 대신 그릴 내용
+                // (예: 차트의 미리보기 그림이 든 OLE)이다. 기존: 둘 다 건너뛰어 내용이 아무 표시 없이 사라졌다
                 NodeList nodeList = node.getChildNodes();
                 for (int j=0; j<nodeList.getLength(); j++) {
                     Node child = nodeList.item(j);
                     switch(child.getNodeName()) {
-                    case "hp:case":
-                        break;
                     case "hp:default":
+                        {
+                            NodeList defaults = child.getChildNodes();
+                            for (int k=0; k<defaults.getLength(); k++) {
+                                Node d = defaults.item(k);
+                                if (d.getNodeType() == Node.ELEMENT_NODE) {
+                                    parseHwpParagraph(d, charShapeId, version, context);
+                                }
+                            }
+                        }
                         break;
                     }
                 }
             }
+            break;
+        case "hp:markpenBegin":     // 형광펜 · 제목 차례 표시는 내용이 아니다(형광펜 색은 그리지 않는다)
+        case "hp:markpenEnd":
+        case "hp:titleMark":
+            break;
+        case "hp:insertBegin":
+        case "hp:insertEnd":
+        case "hp:deleteBegin":
+        case "hp:deleteEnd":
+            trackMark(node.getNodeName());
             break;
         case "#text":
             break;

@@ -401,7 +401,9 @@ public class HwpRecord_CharShape extends HwpRecord {
             case "hh:strikeout":
                 {
                     NamedNodeMap childAttrs = child.getAttributes();
-                    String shape = childAttrs.getNamedItem("shape").getNodeValue();
+                    // 한컴 밖 도구가 다시 쓴 HWPX는 모르는 모양 값("3D" — 한글의 취소선 없음)을 빼고 쓴다. 없으면 취소선 없음
+                    Node shapeNode = childAttrs.getNamedItem("shape");
+                    String shape = shapeNode == null ? "NONE" : shapeNode.getNodeValue();
                     switch(shape) {
                     case "NONE":
                    	case "3D":      // 한글이 취소선 없음을 "3D" 로 저장하는 경우가 많다

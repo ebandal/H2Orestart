@@ -24,6 +24,7 @@ public class ParaText extends Ctrl {
     public String  text;
     public int     startIdx;
     public int     charShapeId;
+    public int     trackChange;    // 변경 추적 — 0 없음, 1 넣은 글, 2 지운 글
 
     public ParaText(String ctrlId, String text, int startIdx) {
         super(ctrlId);

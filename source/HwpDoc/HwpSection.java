@@ -288,6 +288,11 @@ public class HwpSection {
                                                            .findFirst();
                         if (ctrlOrigOp.isPresent()) {
                             int linkedListIdx = currPara.p.indexOf(ctrlOrigOp.get());
+                            if (ctrl instanceof HwpDoc.paragraph.Ctrl_TextOverlay && ctrlOrigOp.get() instanceof HwpDoc.paragraph.Ctrl_TextOverlay) {
+                                // 문단 글 자리에서 정한 위치 · 글자 모양을 넘긴다
+                                ((HwpDoc.paragraph.Ctrl_TextOverlay) ctrl).startIdx = ((HwpDoc.paragraph.Ctrl_TextOverlay) ctrlOrigOp.get()).startIdx;
+                                ((HwpDoc.paragraph.Ctrl_TextOverlay) ctrl).charShapeId = ((HwpDoc.paragraph.Ctrl_TextOverlay) ctrlOrigOp.get()).charShapeId;
+                            }
                             currPara.p.set(linkedListIdx, ctrl);
                         }
                             
@@ -435,6 +440,16 @@ public class HwpSection {
                         int len = parseListAppend(ctrl, size - 6, buf, offset, version);
                         offset += len;
                         offset += parseCtrlRecurse(ctrl, level, buf, offset, version);
+                    } else if (ctrl instanceof Ctrl_SectionDef) {
+                        // 바탕쪽 정보 — 문단 수(4) · 속성(4) 뒤에 글 영역 너비 · 높이(HWPUNIT). 이어지는 문단은 이 바탕쪽에 담는다
+                        Ctrl_SectionDef.MasterPage mp = new Ctrl_SectionDef.MasterPage();
+                        int start = offset - 6;
+                        if (size >= 16) {
+                            mp.textWidth = (buf[start+8]&0xFF) | (buf[start+9]&0xFF)<<8 | (buf[start+10]&0xFF)<<16 | (buf[start+11]&0xFF)<<24;
+                            mp.textHeight = (buf[start+12]&0xFF) | (buf[start+13]&0xFF)<<8 | (buf[start+14]&0xFF)<<16 | (buf[start+15]&0xFF)<<24;
+                        }
+                        ((Ctrl_SectionDef) ctrl).masterPages.add(mp);
+                        offset += (size - 6);
                     } else {
                         offset += (size - 6);
                     }
@@ -546,6 +561,8 @@ public class HwpSection {
                             ((Ctrl_SectionDef) ctrl).paras = new ArrayList<HwpParagraph>();
                         HwpParagraph newPara = HwpParagraph.parse(tagNum, level, size, buf, offset, version);
                         ((Ctrl_SectionDef) ctrl).paras.add(newPara);
+                        List<Ctrl_SectionDef.MasterPage> mps = ((Ctrl_SectionDef) ctrl).masterPages;
+                        if (!mps.isEmpty()) mps.get(mps.size() - 1).paras.add(newPara);
                         offset += size;
                         offset += parseRecurse(newPara, level, buf, offset, version);
                     } else if (ctrl instanceof Ctrl_Note) {
@@ -616,6 +633,15 @@ public class HwpSection {
                          * Ctrl_Common ctrlCmn = (Ctrl_Common)ctrl; offset += parseListAppend(ctrlCmn,
                          * size-6, buf, offset, version);
                          */
+                    } else if (ctrl instanceof Ctrl_SectionDef) {
+                        // 바탕쪽 정보 — 문단 수(4) · 속성(4) 뒤에 글 영역 너비 · 높이(HWPUNIT). 이어지는 문단은 이 바탕쪽에 담는다
+                        Ctrl_SectionDef.MasterPage mp = new Ctrl_SectionDef.MasterPage();
+                        if (size >= 16) {
+                            mp.textWidth = (buf[offset+8]&0xFF) | (buf[offset+9]&0xFF)<<8 | (buf[offset+10]&0xFF)<<16 | (buf[offset+11]&0xFF)<<24;
+                            mp.textHeight = (buf[offset+12]&0xFF) | (buf[offset+13]&0xFF)<<8 | (buf[offset+14]&0xFF)<<16 | (buf[offset+15]&0xFF)<<24;
+                        }
+                        ((Ctrl_SectionDef) ctrl).masterPages.add(mp);
+                        offset += size;
                     } else {
                         offset += size;
                     }

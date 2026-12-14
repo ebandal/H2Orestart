@@ -78,6 +78,16 @@ public class Ctrl_SectionDef extends Ctrl {
 	public List<NoteShape>	noteShapes;			// HWPTAG_FOOTNOTE_SHAPE 처리
 	public List<PageBorderFill> borderFills;	// HWPTAG_PAGE_BORDER_FILL 처리
 
+	// 바탕쪽마다 종류 · 글 영역 크기 · 문단을 따로 둔다 (paras는 모든 바탕쪽 문단을 합친 원래 목록).
+	// 종류는 HWPX의 masterPage type(BOTH · EVEN · ODD · LAST_PAGE · OPTIONAL_PAGE). HWP는 바탕쪽 정보에 종류가 없어 null
+	public static class MasterPage {
+		public String type;
+		public int textWidth;
+		public int textHeight;
+		public List<HwpParagraph> paras = new ArrayList<HwpParagraph>();
+	}
+	public List<MasterPage> masterPages = new ArrayList<MasterPage>();
+
 	public List<HwpParagraph>	paras;			// 바탕쪽
 	
 	public Ctrl_SectionDef(String ctrlId) {
@@ -341,6 +351,9 @@ public class Ctrl_SectionDef extends Ctrl {
 						        Element element = masterDoc.getDocumentElement();
 						        if (this.paras==null)
 						        	this.paras = new ArrayList<HwpParagraph>();
+						        MasterPage mp = new MasterPage();
+						        mp.type = element.getAttribute("type").isEmpty() ? "BOTH" : element.getAttribute("type");
+						        masterPages.add(mp);
 						        
 						        NodeList masterNodeList = element.getChildNodes();
 						        for (int masterNodeNum = 0; masterNodeNum < masterNodeList.getLength(); masterNodeNum++) {
@@ -359,6 +372,11 @@ public class Ctrl_SectionDef extends Ctrl {
 						                    // attrValue = masterAttrs.getNamedItem("hasTextRef").getNodeValue();
 						                    // attrValue = masterAttrs.getNamedItem("hasNumRef").getNodeValue();
 							            	
+							                NamedNodeMap subAttrs = masterNode.getAttributes();
+							                if (subAttrs.getNamedItem("textWidth")!=null)
+							                    mp.textWidth = Integer.parseInt(subAttrs.getNamedItem("textWidth").getNodeValue());
+							                if (subAttrs.getNamedItem("textHeight")!=null)
+							                    mp.textHeight = Integer.parseInt(subAttrs.getNamedItem("textHeight").getNodeValue());
 							                NodeList subMasterNodeList = masterNode.getChildNodes();
 							                for (int j=0; j<subMasterNodeList.getLength(); j++) {
 							                    Node subMasterchild = subMasterNodeList.item(j);
@@ -366,6 +384,7 @@ public class Ctrl_SectionDef extends Ctrl {
 							                    case "hp:p":
 										            HwpParagraph para = new HwpParagraph(subMasterchild, version, context);
 									                this.paras.add(para);
+									                mp.paras.add(para);
 							                        break;
 							                    }
 							                }

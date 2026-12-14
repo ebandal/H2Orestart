@@ -141,6 +141,9 @@ public class HwpRecurs {
                                          append, 
                                          callback==null?false:callback.firstParaAfterTable,
                                          step);
+                        if (((ParaText)ctrl).trackChange != 0) {
+                            markTrackChange(wContext, ((ParaText)ctrl).text, ((ParaText)ctrl).trackChange);
+                        }
                         oldParaShapeID = para.paraShapeID;
                         oldCharShapeID = (short) charShapeId;
                     }
@@ -311,6 +314,29 @@ public class HwpRecurs {
                     }
                 }
                 break;
+            case "tudt":    // 덧말
+            case "spct":    // 글자 겹침
+                if (ctrl instanceof HwpDoc.paragraph.Ctrl_TextOverlay) {
+                    HwpDoc.paragraph.Ctrl_TextOverlay overlay = (HwpDoc.paragraph.Ctrl_TextOverlay) ctrl;
+                    String shown = overlay.displayText();
+                    if (shown == null || shown.isEmpty()) {
+                        break;
+                    }
+                    int charShapeId = overlay.charShapeId >= 0 ? overlay.charShapeId
+                                    : overlay.runCharShapeId >= 0 ? overlay.runCharShapeId : oldCharShapeID;
+                    if (callback==null || callback.onText(shown, charShapeId, Math.max(0, overlay.startIdx), append)==false) {
+                        insertParaString(wContext, shown, para.lineSegs, para.paraStyleID, para.paraShapeID,
+                                         (short)charShapeId, append,
+                                         callback==null?false:callback.firstParaAfterTable, step);
+                        oldParaShapeID = para.paraShapeID;
+                        oldCharShapeID = (short) charShapeId;
+                        if (Ctrl_TextOverlay_isDutmal(overlay) && !overlay.subText.isEmpty()) {
+                            setRuby(wContext, shown.length(), overlay.subText, overlay.position);
+                        }
+                    }
+                    append = true;
+                }
+                break;
             case "onta":    // 자동 번호
                 Ctrl_AutoNumber autoNumber = (Ctrl_AutoNumber) ctrl;
                 if (callback!=null) {
@@ -417,6 +443,28 @@ public class HwpRecurs {
         }
     }
     
+
+    private static boolean Ctrl_TextOverlay_isDutmal(HwpDoc.paragraph.Ctrl_TextOverlay o) {
+        return HwpDoc.paragraph.Ctrl_TextOverlay.DUTMAL.equals(o.ctrlId);
+    }
+
+    /** 커서 앞 글자 len개에 덧말(루비)을 단다. 위치 1은 아래, 그 밖은 위 */
+    private static void setRuby(WriterContext wContext, int len, String ruby, int position) {
+        try {
+            XTextCursor c = wContext.mText.createTextCursorByRange(wContext.mTextCursor.getEnd());
+            c.goLeft((short) len, true);
+            XPropertySet rp = UnoRuntime.queryInterface(XPropertySet.class, c);
+            rp.setPropertyValue("RubyText", ruby);
+            try {
+                rp.setPropertyValue("RubyPosition", Short.valueOf((short) (position == 1 ? 1 : 0)));
+            } catch (Exception e) {
+                rp.setPropertyValue("RubyIsAbove", Boolean.valueOf(position != 1));
+            }
+        } catch (Exception e) {
+            log.log(Level.SEVERE, e.toString(), e);
+        }
+    }
+
 	static void removeLastParaBreak(XTextCursor textCursor) {
         // LibreOffice에서는 입력전부터 ParaBreak가 생성되어 있다. 따라서 미리 추가된 1개의 ParaBreak를 삭제한다.
         XParagraphCursor xParaCursor = UnoRuntime.queryInterface(XParagraphCursor.class, textCursor);
@@ -646,6 +694,40 @@ public class HwpRecurs {
         }
     }
     
+    /**
+     * 변경 추적 표시 — 방금 넣은 글에 한컴 오피스 미리보기와 같은 표시(빨간 글자, 넣은 글은 밑줄 · 지운 글은 취소선)를 한다.
+     * 지운 글을 보통 글처럼 그리면 읽는 사람이 지운 내용을 지금 내용으로 오해한다.
+     */
+    private static void markTrackChange(WriterContext wContext, String text, int kind) {
+        try {
+            String content = ConvHypua2Unicode.hasHypua(text) ? ConvHypua2Unicode.convertText(text) : text;
+            // 뒤에 넣을 글이 표시를 이어받지 않게, 넣는 자리의 원래 글자 속성을 기억했다가 되돌린다
+            XPropertySet insertProps = UnoRuntime.queryInterface(XPropertySet.class, wContext.mTextCursor);
+            Object color = insertProps.getPropertyValue("CharColor");
+            Object strike = insertProps.getPropertyValue("CharStrikeout");
+            Object underline = insertProps.getPropertyValue("CharUnderline");
+            XTextCursor range = wContext.mText.createTextCursorByRange(wContext.mTextCursor.getEnd());
+            int left = content.length();
+            while (left > 0) {
+                short step = (short) Math.min(left, Short.MAX_VALUE);
+                range.goLeft(step, true);
+                left -= step;
+            }
+            XPropertySet props = UnoRuntime.queryInterface(XPropertySet.class, range);
+            props.setPropertyValue("CharColor", Integer.valueOf(0xFF0000));
+            if (kind == 2) {
+                props.setPropertyValue("CharStrikeout", Short.valueOf(com.sun.star.awt.FontStrikeout.SINGLE));
+            } else {
+                props.setPropertyValue("CharUnderline", Short.valueOf(com.sun.star.awt.FontUnderline.SINGLE));
+            }
+            insertProps.setPropertyValue("CharColor", color);
+            insertProps.setPropertyValue("CharStrikeout", strike);
+            insertProps.setPropertyValue("CharUnderline", underline);
+        } catch (java.lang.Exception e) {
+            log.log(Level.SEVERE, e.toString(), e);
+        }
+    }
+
     public static void insertParaString(WriterContext wContext, String content, LineSeg lineSeg, 
                                         short styleID, short paraShapeID, short charShapeID, 
                                         boolean append, boolean firstParaAfterTable, int step) {

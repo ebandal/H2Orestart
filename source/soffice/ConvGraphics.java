@@ -217,8 +217,18 @@ public class ConvGraphics {
             insertMulti(wContext, (Ctrl_Container) obj, step);
             break;
         case "tat$": // 글맵시 -> 폰트워크
+            // 글맵시의 글을 모양 효과 없이 개체 크기에 맞춰 그린다. 글을 읽지 못하면(HWP 5.0) 미지원 표시
+            if (!(obj instanceof HwpDoc.paragraph.Ctrl_ShapeTextArt)
+                    || !insertTextArtAsText(wContext, (HwpDoc.paragraph.Ctrl_ShapeTextArt) obj, step)) {
+                insertDummyTextFrame(wContext, (Ctrl_GeneralShape) obj, step);
+            }
+            break;
         case "elo$": // OLE
-            insertDummyTextFrame(wContext, (Ctrl_GeneralShape) obj, step);
+            // OLE 개체에 저장된 미리보기 그림(OlePres000)을 그린다. 없으면(한컴 차트 등) 미지원 표시
+            if (!(obj instanceof HwpDoc.paragraph.Ctrl_ShapeOle)
+                    || !insertOlePreview(wContext, (HwpDoc.paragraph.Ctrl_ShapeOle) obj, step)) {
+                insertDummyTextFrame(wContext, (Ctrl_GeneralShape) obj, step);
+            }
             break;
         default:
             break;
@@ -807,7 +817,6 @@ public class ConvGraphics {
     }
 
     private static void insertDummyTextFrame(WriterContext wContext, Ctrl_GeneralShape shape, int step) {
-
         try {
             Object oFrame = wContext.mMSF.createInstance("com.sun.star.text.TextFrame");
             XTextFrame xFrame = (XTextFrame) UnoRuntime.queryInterface(XTextFrame.class, oFrame);
@@ -3351,6 +3360,331 @@ public class ConvGraphics {
         } catch (IllegalArgumentException | Exception e) {
             log.log(Level.SEVERE, e.toString(), e);
         }
+    }
+
+
+    // ---- OLE 미리보기 · 글맵시 글 ----
+
+    /** OLE 개체의 미리보기 그림(MS-OLEDS 2.3.4 OLEPresentationStream)을 꺼낸다. {MimeType, 바이트} 또는 null */
+    static Object[] olePreviewImage(byte[] bin, Path tempDir) {
+        if (bin == null) return null;
+        int start = -1;
+        for (int off : new int[] { 0, 4 }) {
+            if (bin.length > off + 8 && bin[off] == (byte) 0xD0 && bin[off + 1] == (byte) 0xCF && bin[off + 2] == (byte) 0x11
+                    && bin[off + 3] == (byte) 0xE0) {
+                start = off;
+                break;
+            }
+        }
+        if (start < 0) return null;
+        Path tmp = null;
+        try {
+            tmp = Files.createTempFile(tempDir, "H2O_OLE_", ".bin");
+            Files.write(tmp, java.util.Arrays.copyOfRange(bin, start, bin.length));
+            HwpDoc.OLEdoc.CompoundFile cf = new HwpDoc.OLEdoc.CompoundFile(tmp.toFile());
+            byte[] pres = null;
+            try {
+                cf.open();
+                // 이름 앞의 제어 문자(\002)는 묶음 파일 읽기에서 잘라 낸다
+                for (String name : new String[] { "OlePres000", "OlePres001" }) {
+                    HwpDoc.OLEdoc.DirectoryEntry e = cf.getEntry(name);
+                    if (e != null) {
+                        pres = cf.read(e);
+                        break;
+                    }
+                }
+            } finally {
+                cf.close();
+            }
+            return parseOlePresentation(pres);
+        } catch (java.lang.Exception e) {
+            log.log(Level.FINE, e.toString(), e);
+            return null;
+        } finally {
+            if (tmp != null) {
+                try { Files.deleteIfExists(tmp); } catch (IOException e) { }
+            }
+        }
+    }
+
+    private static int le32(byte[] b, int off) {
+        return (b[off] & 0xFF) | (b[off + 1] & 0xFF) << 8 | (b[off + 2] & 0xFF) << 16 | (b[off + 3] & 0xFF) << 24;
+    }
+
+    /** OLEPresentationStream → {MimeType, 그림 바이트}. 표준 클립보드 형식 WMF(3) · DIB(8) · EMF(14)만 */
+    static Object[] parseOlePresentation(byte[] d) {
+        if (d == null || d.length < 40) return null;
+        int i = 0;
+        int marker = le32(d, i); i += 4;
+        int format;
+        if (marker == -1 || marker == -2) {
+            format = le32(d, i); i += 4;
+        } else {
+            return null; // 등록된 이름의 형식(문자열) — 그림 형식을 알 수 없다
+        }
+        int tdSize = le32(d, i);
+        if (tdSize < 4 || tdSize > d.length - i) return null;
+        i += tdSize; // TargetDeviceSize는 자신의 4바이트를 포함한다
+        if (i + 28 > d.length) return null;
+        i += 4 /* aspect */ + 4 /* lindex */ + 4 /* advf */ + 4 /* reserved1 */;
+        int width = le32(d, i); i += 4;
+        int height = le32(d, i); i += 4;
+        int size = le32(d, i); i += 4;
+        if (size <= 0 || size > d.length - i) return null;
+        byte[] data = java.util.Arrays.copyOfRange(d, i, i + size);
+        switch (format) {
+        case 3: // CF_METAFILEPICT — 위치 머리(placeable)가 없는 WMF. 머리를 붙여 크기를 알려 준다
+            return new Object[] { "image/x-wmf", placeableWmf(data, width, height) };
+        case 14: // CF_ENHMETAFILE
+            return new Object[] { "image/x-emf", data };
+        case 8: // CF_DIB — 파일 머리를 붙여 BMP로
+        {
+            if (data.length < 40) return null;
+            int headerSize = le32(data, 0);
+            int bitCount = (data[14] & 0xFF) | (data[15] & 0xFF) << 8;
+            int clrUsed = le32(data, 32);
+            int compression = le32(data, 16);
+            int colors = clrUsed != 0 ? clrUsed : (bitCount <= 8 ? 1 << bitCount : 0);
+            int masks = (compression == 3 && headerSize == 40) ? 12 : 0;
+            int offBits = 14 + headerSize + masks + colors * 4;
+            byte[] bmp = new byte[14 + data.length];
+            bmp[0] = 'B'; bmp[1] = 'M';
+            put32(bmp, 2, bmp.length);
+            put32(bmp, 10, offBits);
+            System.arraycopy(data, 0, bmp, 14, data.length);
+            return new Object[] { "image/bmp", bmp };
+        }
+        default:
+            return null;
+        }
+    }
+
+    private static void put32(byte[] b, int off, int v) {
+        b[off] = (byte) v; b[off + 1] = (byte) (v >> 8); b[off + 2] = (byte) (v >> 16); b[off + 3] = (byte) (v >> 24);
+    }
+
+    /** 위치 머리(MS-WMF 2.3.2.3 META_PLACEABLE)를 붙인다. 논리 좌표의 범위는 META_SETWINDOWEXT에서 읽는다 */
+    static byte[] placeableWmf(byte[] wmf, int himetricWidth, int himetricHeight) {
+        if (wmf.length >= 4 && le32(wmf, 0) == 0x9AC6CDD7) return wmf; // 이미 머리가 있다
+        int extX = 0, extY = 0, orgX = 0, orgY = 0;
+        int pos = 18; // META_HEADER 18바이트 뒤부터 레코드
+        while (pos + 6 <= wmf.length) {
+            long words = le32(wmf, pos) & 0xFFFFFFFFL;
+            int func = (wmf[pos + 4] & 0xFF) | (wmf[pos + 5] & 0xFF) << 8;
+            if (words < 3 || pos + words * 2 > wmf.length) break;
+            if (func == 0x020C && words >= 5) { // META_SETWINDOWEXT: y, x
+                extY = (short) ((wmf[pos + 6] & 0xFF) | (wmf[pos + 7] & 0xFF) << 8);
+                extX = (short) ((wmf[pos + 8] & 0xFF) | (wmf[pos + 9] & 0xFF) << 8);
+            } else if (func == 0x020B && words >= 5) { // META_SETWINDOWORG: y, x
+                orgY = (short) ((wmf[pos + 6] & 0xFF) | (wmf[pos + 7] & 0xFF) << 8);
+                orgX = (short) ((wmf[pos + 8] & 0xFF) | (wmf[pos + 9] & 0xFF) << 8);
+            }
+            if (func == 0x0000) break; // META_EOF
+            pos += (int) (words * 2);
+        }
+        if (extX == 0 || extY == 0) {
+            // 범위를 알 수 없으면 미리보기 크기(0.01mm)를 논리 좌표로 본다
+            extX = Math.max(1, himetricWidth);
+            extY = Math.max(1, himetricHeight);
+        }
+        int unitsPerInch = 1440;
+        if (himetricWidth > 0) {
+            // 논리 단위 하나가 몇 인치인지: 미리보기 너비(0.01mm)를 논리 너비로 나눈다
+            unitsPerInch = (int) Math.max(1, Math.round(Math.abs(extX) * 2540.0 / himetricWidth));
+        }
+        byte[] out = new byte[22 + wmf.length];
+        put32(out, 0, 0x9AC6CDD7);
+        // hmf 0, bbox(left, top, right, bottom), inch, reserved, checksum
+        int left = Math.min(orgX, orgX + extX), right = Math.max(orgX, orgX + extX);
+        int top = Math.min(orgY, orgY + extY), bottom = Math.max(orgY, orgY + extY);
+        short[] words = { (short) 0xCDD7, (short) 0x9AC6, 0, (short) left, (short) top, (short) right, (short) bottom,
+                (short) unitsPerInch, 0, 0 };
+        for (int k = 2; k < 10; k++) {
+            out[k * 2] = (byte) words[k]; out[k * 2 + 1] = (byte) (words[k] >> 8);
+        }
+        int checksum = 0;
+        for (int k = 0; k < 10; k++) checksum ^= (words[k] & 0xFFFF);
+        out[20] = (byte) checksum; out[21] = (byte) (checksum >> 8);
+        System.arraycopy(wmf, 0, out, 22, wmf.length);
+        return out;
+    }
+
+    /** OLE 개체 자리에 미리보기 그림을 넣는다(그림 개체와 같은 위치 · 크기 · 배치). 그림이 없으면 false */
+    private static boolean insertOlePreview(WriterContext wContext, HwpDoc.paragraph.Ctrl_ShapeOle ole, int step) {
+        try {
+            if (ole.binDataID == null) return false;
+            Object[] image = olePreviewImage(wContext.getBinBytes(ole.binDataID), wContext.userHomeDir);
+            if (image == null) return false;
+            Object graphicProviderObject = wContext.mMCF.createInstanceWithContext("com.sun.star.graphic.GraphicProvider",
+                    wContext.mContext);
+            XGraphicProvider xGraphicProvider = UnoRuntime.queryInterface(XGraphicProvider.class, graphicProviderObject);
+            PropertyValue[] v = new PropertyValue[2];
+            v[0] = new PropertyValue();
+            v[0].Name = "InputStream";
+            v[0].Value = new ByteArrayToXInputStreamAdapter((byte[]) image[1]);
+            v[1] = new PropertyValue();
+            v[1].Name = "MimeType";
+            v[1].Value = image[0];
+            XGraphic graphic = xGraphicProvider.queryGraphic(v);
+            if (graphic == null) return false;
+
+            int[] size = getShapeSize(ole);
+            Object textGraphicObject = wContext.mMSF.createInstance("com.sun.star.text.TextGraphicObject");
+            XTextContent xTextContent = (XTextContent) UnoRuntime.queryInterface(XTextContent.class, textGraphicObject);
+            XPropertySet xPropSet = (XPropertySet) UnoRuntime.queryInterface(XPropertySet.class, textGraphicObject);
+            xPropSet.setPropertyValue("Graphic", graphic);
+            double xScale = ole.matrixSeq == null ? 1.0 : ole.matrixSeq[0];
+            double yScale = ole.matrixSeq == null ? 1.0 : ole.matrixSeq[4];
+            setPosition(xPropSet, ole,
+                        (int) (ole.nGrp > 0 ? (ole.vertRelTo == null ? 0 : ole.xGrpOffset * xScale) : 0),
+                        (int) (ole.nGrp > 0 ? (ole.horzRelTo == null ? 0 : ole.yGrpOffset * yScale) : 0));
+            setWrapStyle(xPropSet, ole);
+            xPropSet.setPropertyValue("Width", Transform.translateHwp2Office(size[0]));
+            xPropSet.setPropertyValue("Height", Transform.translateHwp2Office(size[1]));
+
+            XText xText = wContext.mTextCursor.getText();
+            xText.insertTextContent(wContext.mTextCursor, xTextContent, false);
+            if (wContext.version >= 72) {
+                TextContentAnchorType anchorType = (TextContentAnchorType) xPropSet.getPropertyValue("AnchorType");
+                if (anchorType == TextContentAnchorType.AT_PARAGRAPH) {
+                    xText.insertString(wContext.mTextCursor, " ", false);
+                }
+            }
+            wContext.mTextCursor.gotoEnd(false);
+            if (ole.nGrp == 0) {
+                ++autoNum;
+            }
+            return true;
+        } catch (java.lang.Exception e) {
+            log.log(Level.SEVERE, e.toString(), e);
+            return false;
+        }
+    }
+
+    /** 글맵시의 글을 개체 크기에 맞춰(비율 유지) 그린다. 모양 효과(물결 · 원형 등)는 그리지 않는다. 글이 없으면 false */
+    private static boolean insertTextArtAsText(WriterContext wContext, HwpDoc.paragraph.Ctrl_ShapeTextArt art, int step) {
+        if (art.text == null || art.text.trim().isEmpty()) return false;
+        try {
+            Object xObj = wContext.mMSF.createInstance("com.sun.star.drawing.RectangleShape");
+            XShape xShape = UnoRuntime.queryInterface(XShape.class, xObj);
+            XTextContent xTextContentShape = (XTextContent) UnoRuntime.queryInterface(XTextContent.class, xObj);
+            if (art.nGrp == 0) {
+                int[] shapeSize = getShapeSize(art);
+                xShape.setSize(new Size(Transform.translateHwp2Office(shapeSize[0]), Transform.translateHwp2Office(shapeSize[1])));
+            }
+            XPropertySet xPropsSet = UnoRuntime.queryInterface(XPropertySet.class, xShape);
+            XText xText = wContext.mTextCursor.getText();
+            xPropsSet.setPropertyValue("AnchorType", TextContentAnchorType.AT_PARAGRAPH);
+            if (art.nGrp == 0) {
+                setPosition(xPropsSet, art, 0, 0);
+            }
+            xText.insertTextContent(wContext.mTextCursor, xTextContentShape, false);
+            if (art.nGrp > 0) {
+                transform(xPropsSet, art);
+            }
+            setWrapStyle(xPropsSet, art);
+            xPropsSet.setPropertyValue("FillStyle", FillStyle.NONE);
+            xPropsSet.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.NONE);
+            xPropsSet.setPropertyValue("TextFitToSize", TextFitToSizeType.NONE);
+            xPropsSet.setPropertyValue("TextAutoGrowHeight", Boolean.FALSE);
+            xPropsSet.setPropertyValue("TextAutoGrowWidth", Boolean.FALSE);
+            xPropsSet.setPropertyValue("TextWordWrap", Boolean.FALSE);
+            xPropsSet.setPropertyValue("TextVerticalAdjust", TextVerticalAdjust.CENTER);
+            xPropsSet.setPropertyValue("TextHorizontalAdjust", TextHorizontalAdjust.BLOCK);
+            xPropsSet.setPropertyValue("TextLeftDistance", 0);
+            xPropsSet.setPropertyValue("TextRightDistance", 0);
+            xPropsSet.setPropertyValue("TextUpperDistance", 0);
+            xPropsSet.setPropertyValue("TextLowerDistance", 0);
+            String[] lines = textArtLines(art.text);
+            int[] box = getShapeSize(art);
+            float pt = textArtFontPt(lines, box[0], box[1], art.lineSpacing, art.spacing);
+            XText shapeText = UnoRuntime.queryInterface(XText.class, xShape);
+            XTextCursor c = shapeText.createTextCursor();
+            for (int k = 0; k < lines.length; k++) {
+                if (k > 0) shapeText.insertControlCharacter(c, com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK, false);
+                shapeText.insertString(c, lines[k], false);
+            }
+            XTextCursor whole = shapeText.createTextCursor();
+            whole.gotoStart(false);
+            whole.gotoEnd(true);
+            XPropertySet wholeProps = UnoRuntime.queryInterface(XPropertySet.class, whole);
+            if (art.fontName != null && !art.fontName.isEmpty()) {
+                wholeProps.setPropertyValue("CharFontName", art.fontName);
+                wholeProps.setPropertyValue("CharFontNameAsian", art.fontName);
+            }
+            wholeProps.setPropertyValue("CharHeight", Float.valueOf(pt));
+            wholeProps.setPropertyValue("CharHeightAsian", Float.valueOf(pt));
+            String style = art.fontStyle == null ? "" : art.fontStyle.toUpperCase();
+            if (style.contains("진하게") || style.contains("BOLD")) {
+                wholeProps.setPropertyValue("CharWeight", Float.valueOf(com.sun.star.awt.FontWeight.BOLD));
+                wholeProps.setPropertyValue("CharWeightAsian", Float.valueOf(com.sun.star.awt.FontWeight.BOLD));
+            }
+            if (style.contains("기울임") || style.contains("ITALIC")) {
+                wholeProps.setPropertyValue("CharPosture", com.sun.star.awt.FontSlant.ITALIC);
+                wholeProps.setPropertyValue("CharPostureAsian", com.sun.star.awt.FontSlant.ITALIC);
+            }
+            // 글맵시의 글자 색은 개체의 채우기 색이다(채우기가 없으면 선 색)
+            int color = (art.fill != null && art.fill.isColorFill()) ? art.fill.faceColor : art.lineColor;
+            wholeProps.setPropertyValue("CharColor", color);
+            String align = art.align == null ? "" : art.align.toUpperCase();
+            wholeProps.setPropertyValue("ParaAdjust", align.equals("LEFT") ? ParagraphAdjust.LEFT
+                    : align.equals("RIGHT") ? ParagraphAdjust.RIGHT : ParagraphAdjust.CENTER);
+            if (art.lineSpacing > 0) {
+                com.sun.star.style.LineSpacing ls = new com.sun.star.style.LineSpacing();
+                ls.Mode = com.sun.star.style.LineSpacingMode.PROP;
+                ls.Height = (short) Math.max(50, Math.min(300, art.lineSpacing));
+                wholeProps.setPropertyValue("ParaLineSpacing", ls);
+            }
+            if (wContext.version >= 72) {
+                TextContentAnchorType anchorType = (TextContentAnchorType) xPropsSet.getPropertyValue("AnchorType");
+                if (anchorType == TextContentAnchorType.AT_PARAGRAPH) {
+                    xText.insertString(wContext.mTextCursor, " ", false);
+                }
+            }
+            wContext.mTextCursor.gotoEnd(false);
+            if (art.nGrp == 0) {
+                ++autoNum;
+            }
+            return true;
+        } catch (java.lang.Exception e) {
+            log.log(Level.SEVERE, e.toString(), e);
+            return false;
+        }
+    }
+
+
+    /** 글맵시 글을 줄로 나눈다. HWPX는 줄바꿈을 기호 문자 ␍(U+240D) ␊(U+240A)로 저장한다 */
+    static String[] textArtLines(String text) {
+        String t = text.replace("␍␊", "\n").replace('␍', '\n').replace('␊', '\n')
+                .replace("\r\n", "\n").replace('\r', '\n');
+        return t.split("\n", -1);
+    }
+
+    /** 상자(HWPUNIT, 1/7200인치)에 글이 늘어나지 않고 들어가는 글자 크기(pt). 글자 너비는 넉넉히 어림한다 */
+    static float textArtFontPt(String[] lines, int boxW, int boxH, int lineSpacingPct, int charSpacingPct) {
+        double wPt = boxW / 100.0, hPt = boxH / 100.0;
+        double ls = (lineSpacingPct > 0 ? lineSpacingPct : 100) / 100.0;
+        double cs = (charSpacingPct > 0 ? charSpacingPct : 100) / 100.0;
+        double byHeight = hPt / (lines.length * Math.max(1.0, ls) * 1.17);
+        double widestEm = 0.5;
+        for (String line : lines) {
+            double em = 0;
+            for (int i = 0; i < line.length(); i++) {
+                char ch = line.charAt(i);
+                if (ch == ' ') em += 0.33;
+                else if (ch < 0x0370) em += 0.62;
+                else em += 1.0;
+            }
+            widestEm = Math.max(widestEm, em * cs);
+        }
+        double byWidth = wPt / widestEm;
+        double pt = Math.min(byHeight, byWidth);
+        return (float) Math.max(4.0, Math.min(400.0, Math.floor(pt * 2) / 2));
+    }
+
+    /** 쪽 모양(ConvPage)에서 쓰는 채우기 — 단색 · 무늬 · 그라데이션 · 그림 */
+    public static void applyFill(WriterContext wContext, XPropertySet xPropSet, Fill fill) throws java.lang.Exception {
+        setFillStyle(wContext, xPropSet, fill);
     }
 
 }

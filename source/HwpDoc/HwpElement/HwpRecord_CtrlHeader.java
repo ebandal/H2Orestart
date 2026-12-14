@@ -129,6 +129,11 @@ public class HwpRecord_CtrlHeader extends HwpRecord {
 			offset += ctrl.getSize();
 			ctrl.fullfilled = true;
 			break;
+		case "tudt":	// 덧말
+		case "spct":	// 글자 겹침
+			ctrl = new HwpDoc.paragraph.Ctrl_TextOverlay(ctrlId, size-(offset-off), buf, offset, version);
+			offset += ctrl.getSize();
+			break;
 		case "mrof":	// 양식개체
 			ctrl = new Ctrl_Form(ctrlId, size-(offset-off), buf, offset, version);
 			offset += ctrl.getSize();
@@ -150,10 +155,8 @@ public class HwpRecord_CtrlHeader extends HwpRecord {
 		case "umf%":	// FIELD_FORMULA
 		case "mxdi":	// ???
 		case "mkob":	// ???
-		case "spct":	// ???
 		case "tmct":	// ???
 		case "tcgp":	// ???
-		case "tudt":	// ???
 		default:
 			{
 				int tmpSize = size-(offset-off);

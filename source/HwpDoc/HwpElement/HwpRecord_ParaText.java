@@ -170,7 +170,13 @@ public class HwpRecord_ParaText extends HwpRecord {
                     paras.add(new Ctrl_Note(info));
                     break;
                 case 0x16:  // 책갈피/찾아보기 표식
-                case 0x17:  // 덧말/글자 겹침
+                    break;
+                case 0x17:  // 덧말/글자 겹침 (자리를 두어 컨트롤 머리말로 채운다)
+                    if (HwpDoc.paragraph.Ctrl_TextOverlay.DUTMAL.equals(info) || HwpDoc.paragraph.Ctrl_TextOverlay.COMPOSE.equals(info)) {
+                        HwpDoc.paragraph.Ctrl_TextOverlay overlay = new HwpDoc.paragraph.Ctrl_TextOverlay(info);
+                        overlay.startIdx = m.start();
+                        paras.add(overlay);
+                    }
                     break;
                 case 0x0b:  // 그리기 개체/표
                     {

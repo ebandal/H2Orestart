@@ -99,6 +99,10 @@ public class ConvEquation {
 			XEmbeddedObjectSupplier2 embedObjSupplier = UnoRuntime.queryInterface(XEmbeddedObjectSupplier2.class, embedContent);
 			XComponent embedObjModel = embedObjSupplier.getEmbeddedObject();
 			XPropertySet formulaProps = UnoRuntime.queryInterface(XPropertySet.class, embedObjModel);
+			if (formulaProps == null) {
+				log.severe("Formula object is not available");
+				return;
+			}
 			formulaProps.setPropertyValue("Formula", formula);
 
 			// 캡션 쓰기
@@ -339,6 +343,12 @@ public class ConvEquation {
 				retString = replacePattern(retString, "(COLOR|color)\\s*\\{\\s*(\\d+)\\s*\\,\\s*(\\d+)\\s*\\,\\s*(\\d+)\\s*\\}", "color rgb $2 $3 $4 ");
 			}
 		}
+
+		// 한컴 수식은 몸통 없는 큰 연산자(합 · 곱 · 적분 · 극한)를 허용한다. LibreOffice Math는 빈 자리를 빨간 오류 표시(¿)로
+		// 그리므로, 식 끝이나 닫는 괄호 앞에서 몸통이 없으면 빈 묶음 {}을 넣는다
+		retString = retString.replaceAll(
+				"(?<![a-zA-Z])(sum|prod|coprod|int|iint|iiint|lint|llint|lllint|lim)((?:\\s*(?:from|to|_|\\^)\\s*(?:\\{(?:[^{}]|\\{[^{}]*\\})*\\}|[^\\s{}]+))*)\\s*(?=$|\\})",
+				"$1$2 {} ");
 
 		return retString;
 	}

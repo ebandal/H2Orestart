@@ -364,6 +364,11 @@ public final class H2OrestartImpl extends WeakBase implements ebandal.libreoffic
             // 모든 개체 로드가 끝난 후 Z-order 일괄 조정 수행
             writerContext.adjustZOrders();
 
+            // 머리말 영역을 지나는 쪽 테두리는 머리말 내용을 다 넣은 뒤 그린다
+            ConvPage.drawPageBoxes(writerContext);
+            // 바탕쪽도 머리말이 정해진 뒤 쪽마다 그린다
+            ConvPage.drawMasterPages(writerContext);
+
             // 화면 갱신 resume
             // writerContext.mMyDocument.unlockControllers();
         } catch (HwpDetectException | HwpParseException e) {

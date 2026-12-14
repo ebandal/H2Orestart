@@ -331,9 +331,10 @@ public class ConvTable {
                         tableProps.setPropertyValue("BackColor", midColor);
                     }
                 } else if (tableBorderFill.fill.isImageFill()) {
-                    setBackGraphic(wContext, tableProps, tableBorderFill.fill.binItemID);
+                    setBackGraphic(wContext, tableProps, tableBorderFill.fill.binItemID, backLocation(tableBorderFill.fill.mode));
                 } else {
-                    tableProps.setPropertyValue("BackTransparent", false);
+                    // 채우기가 없는 표는 투명(한컴과 같게). 기존 false는 기본색(투명)을 흰색으로 바꿔 쪽 배경 · 뒤의 그림 · 흰 글자를 가렸다
+                    tableProps.setPropertyValue("BackTransparent", true);
                 }
             }
 
@@ -513,7 +514,32 @@ public class ConvTable {
                 cellProps.setPropertyValue("BackColor", midColor);
             }
         } else if (borderFill.fill.isImageFill()) {
-            ConvGraphics.fillGraphic(wContext, cellProps, borderFill.fill);
+            // 표 칸은 도형 채우기(FillStyle)를 받지 않아 그림 바탕이 조용히 빠졌다(짙은 그림 바탕의 흰 글자 제목 칸이 안 보임).
+            // 칸의 바탕 그림(BackGraphic)으로 넣는다
+            try {
+                setBackGraphic(wContext, cellProps, borderFill.fill.binItemID, backLocation(borderFill.fill.mode));
+            } catch (Exception e) {
+                log.log(Level.SEVERE, e.toString(), e);
+            }
+        }
+    }
+
+    /** 한글의 그림 채우기 방식을 바탕 그림의 자리로. 크기에 맞추어 · 확대는 칸 전체, 바둑판은 바둑판. */
+    static GraphicLocation backLocation(HwpRecord_BorderFill.ImageFillType mode) {
+        if (mode == null) return GraphicLocation.AREA;
+        switch (mode) {
+        case TILE: case TILE_HORZ_TOP: case TILE_HORZ_BOTTOM: case TILE_VERT_LEFT: case TILE_VERT_RIGHT:
+            return GraphicLocation.TILED;
+        case CENTER:        return GraphicLocation.MIDDLE_MIDDLE;
+        case CENTER_TOP:    return GraphicLocation.MIDDLE_TOP;
+        case CENTER_BOTTOM: return GraphicLocation.MIDDLE_BOTTOM;
+        case LEFT_CENTER:   return GraphicLocation.LEFT_MIDDLE;
+        case LEFT_TOP:      return GraphicLocation.LEFT_TOP;
+        case LEFT_BOTTOM:   return GraphicLocation.LEFT_BOTTOM;
+        case RIGHT_CENTER:  return GraphicLocation.RIGHT_MIDDLE;
+        case RIGHT_TOP:     return GraphicLocation.RIGHT_TOP;
+        case RIGHT_BOTTOM:  return GraphicLocation.RIGHT_BOTTOM;
+        default:            return GraphicLocation.AREA;
         }
     }
 
@@ -1866,18 +1892,16 @@ public class ConvTable {
     }
 
     private static boolean hasNullRow(int[] rowHeight, int totalHeight) {
-        long sum = Arrays.stream(rowHeight).sum();
-        if (Math.abs(totalHeight-sum) > totalHeight*5/100)
-            return true;
-
-        long cnt = Arrays.stream(rowHeight).filter(w -> w == 0).count();
+        // 쪽을 넘는 표는 표 높이(sz)가 첫 쪽 부분만 담아 줄 높이 합과 다르다. 합 비교로 줄 높이 전체를 버리지 않고,
+        // 칸 정보로 풀리지 않은 줄(0 이하)이 있을 때만 버린다
+        long cnt = Arrays.stream(rowHeight).filter(w -> w <= 0).count();
         if (cnt > 0)
             return true;
         else
             return false;
     }
     
-    private static void setBackGraphic(WriterContext wContext, XPropertySet xStyleProps, String binDataID) throws Exception, HwpParseException {
+    private static void setBackGraphic(WriterContext wContext, XPropertySet xStyleProps, String binDataID, GraphicLocation location) throws Exception, HwpParseException {
         // image ByteArray로 그림 그리기
         Object graphicProviderObject = wContext.mMCF.createInstanceWithContext("com.sun.star.graphic.GraphicProvider", wContext.mContext);
         XGraphicProvider xGraphicProvider = UnoRuntime.queryInterface(XGraphicProvider.class, graphicProviderObject);
@@ -1910,6 +1934,7 @@ public class ConvTable {
             v[1].Value = "image/x-wmf";
             break;
         case "jpg":
+        case "jpeg":
             v[1].Value = "image/jpeg";
             break;
         case "gif":
@@ -1921,6 +1946,9 @@ public class ConvTable {
         case "svg":
             v[1].Value = "image/svg+xml";
             break;
+        default:
+            // 모르는 형식은 그림 읽기가 내용을 보고 정한다
+            v = new PropertyValue[] { v[0] };
         }
 
         XGraphic graphic = xGraphicProvider.queryGraphic(v);
@@ -1930,7 +1958,7 @@ public class ConvTable {
         } else {
             xStyleProps.setPropertyValue("BackGraphic", graphic);
             xStyleProps.setPropertyValue("BackTransparent", false);
-            xStyleProps.setPropertyValue("BackGraphicLocation", GraphicLocation.MIDDLE_MIDDLE);
+            xStyleProps.setPropertyValue("BackGraphicLocation", location);
         }
     }
 

@@ -107,6 +107,8 @@ public class ConvPage {
         deleteAllCustomPageStyle(wContext);
         headerDone.clear();
         footerDone.clear();
+        pageBoxes.clear();
+        masterStyles.clear();
         secdIndex = 0;
         customIndex = 0;
     }
@@ -434,17 +436,14 @@ public class ConvPage {
                 xStyleProps.setPropertyValue("FooterIsOn", false);
             }
 
+            // 쪽 테두리/배경
+            applyPageBorderFill(wContext, xStyleProps, secd, styleName);
+
             // BackColor,BackTransparent,
-            if (secd.paras!=null) {
-                Optional<Ctrl_ShapePic> picOp = secd.paras.stream()
-                                                          .filter(para -> para.p!=null)
-                                                          .flatMap(para -> para.p.stream())
-                                                          .filter(ctrl -> (ctrl!=null) && (ctrl instanceof Ctrl_ShapePic))
-                                                          .map(ctrl -> (Ctrl_ShapePic)ctrl)
-                                                          .findFirst();
-                if (picOp.isPresent()) {
-                    setBackGraphic(wContext, xStyleProps, picOp.get());
-                }
+            // 바탕쪽(글 · 그림 · 도형 · 표)은 문서를 다 그린 뒤(머리말이 정해진 뒤) drawMasterPages가 쪽마다 그린다.
+            // 기존: 첫 그림만 쪽 가운데 배경으로 놓고 나머지 내용은 버렸다
+            if (hasContent(secd.paras)) {
+                masterStyles.put(styleName, secd);
             }
             // BackGraphicURL,BackGraphicFilter,BackGraphicLocation,
 
@@ -1126,4 +1125,404 @@ public class ConvPage {
 
     }  // end of setPageNumbers()
 
+
+    // ---- 쪽 테두리/배경(PageBorderFill)을 쪽 모양의 테두리 · 채우기로 ----
+    // 기존: 읽기만 하고 쓰지 않아 쪽 테두리와 쪽 배경(색 · 그림)이 빠졌다. 흰 글자를 어두운 쪽 배경 위에 쓴 서식은 글이 사라졌다
+    private static boolean hasPageLine(HwpDoc.HwpElement.HwpRecord_BorderFill.Border border) {
+        return border != null && border.style != null && border.style != HwpDoc.HwpElement.HwpRecordTypes.LineStyle2.NONE;
+    }
+
+    private static int lineWidth(com.sun.star.table.BorderLine2 b) {
+        int w = b.OuterLineWidth + b.InnerLineWidth + b.LineDistance;
+        return w > 0 ? w : b.LineWidth;
+    }
+
+    /**
+     * 쪽 테두리를 한컴과 같은 자리에 둔다. 위치 기준 값은 이름과 반대로 동작한다(한컴 출력 실측 — 견본 미리보기 · python-hwpx PR #328):
+     * PAPER(HWP 속성 0번 비트 1)는 본문(머리말 · 꼬리말을 포함하면 그것까지)에서 간격만큼 바깥, CONTENT(0)는 종이 가장자리에서 간격만큼 안쪽.
+     * 쪽 모양의 여백 · 머리말 · 본문 자리는 그대로 두고, 테두리 선과 선-글 사이 간격만 바꾼다.
+     */
+    /** 머리말에 그릴 쪽 테두리: 쪽 모양 이름 → 네 변의 선 · 안쪽 끝 위치(종이 가장자리에서, 1/100mm) */
+    private static final java.util.Map<String, Object[]> pageBoxes = new java.util.LinkedHashMap<>();
+
+    static void applyPageBorderFill(WriterContext wContext, XPropertySet xStyleProps, Ctrl_SectionDef secd, String styleName) {
+        try {
+            if (secd.borderFills == null || secd.borderFills.isEmpty()) return;
+            // 첫 항목이 양쪽(BOTH). 짝수 · 홀수 쪽을 따로 둔 문서도 쪽 모양이 하나라 양쪽 것을 쓴다
+            HwpDoc.section.PageBorderFill pbf = secd.borderFills.get(0);
+            HwpDoc.HwpElement.HwpRecord_BorderFill bf = WriterContext.getBorderFill(pbf.borderFill);
+            if (bf == null) return;
+            boolean fromBody = pbf.textBorder;
+            HwpDoc.HwpElement.HwpRecord_BorderFill.Border[] borders = { bf.left, bf.right, bf.top, bf.bottom };
+            String[] sides = { "Left", "Right", "Top", "Bottom" };
+            // 간격은 부호 있는 16비트. 음수는 0으로
+            int[] offsets = { pbf.offsetLeft, pbf.offsetRight, pbf.offsetTop, pbf.offsetBottom };
+            boolean lines = false;
+            for (HwpDoc.HwpElement.HwpRecord_BorderFill.Border b : borders) lines |= hasPageLine(b);
+            if (lines) {
+                int[] margin = new int[4], inner = new int[4], width = new int[4];
+                com.sun.star.table.BorderLine2[] line = new com.sun.star.table.BorderLine2[4];
+                boolean inBand = false;
+                for (int k = 0; k < 4; k++) {
+                    margin[k] = ((Number) xStyleProps.getPropertyValue(sides[k] + "Margin")).intValue();
+                    int off = Transform.translateHwp2Office(Math.max(0, offsets[k]));
+                    line[k] = Transform.toBorderLine2(borders[k]);
+                    width[k] = hasPageLine(borders[k]) ? lineWidth(line[k]) : 0;
+                    // 머리말(위) · 꼬리말(아래) 영역의 높이: 본문은 여백 + 이 높이에서 시작한다
+                    int band = 0;
+                    boolean bandInside = false;
+                    if (k == 2 && Boolean.TRUE.equals(xStyleProps.getPropertyValue("HeaderIsOn"))) {
+                        band = ((Number) xStyleProps.getPropertyValue("HeaderHeight")).intValue();
+                        bandInside = pbf.headerInside;
+                    } else if (k == 3 && Boolean.TRUE.equals(xStyleProps.getPropertyValue("FooterIsOn"))) {
+                        band = ((Number) xStyleProps.getPropertyValue("FooterHeight")).intValue();
+                        bandInside = pbf.footerInside;
+                    }
+                    if (fromBody) {
+                        inner[k] = (bandInside ? margin[k] : margin[k] + band) - off; // 둘러쌀 영역에서 간격만큼 바깥
+                    } else {
+                        inner[k] = off + width[k];                                   // 종이 가장자리에서 간격만큼 안쪽
+                    }
+                    inner[k] = Math.max(width[k], inner[k]);
+                    if (width[k] > 0 && inner[k] > margin[k]) inBand = true; // 선이 머리말 · 꼬리말 영역 안을 지난다
+                }
+                if (!inBand) {
+                    // 쪽 모양의 테두리로: 글의 자리는 그대로 — 여백 = 새 여백 + 선 두께 + 선과 글 사이
+                    for (int k = 0; k < 4; k++) {
+                        int outer = Math.max(0, inner[k] - width[k]);
+                        xStyleProps.setPropertyValue(sides[k] + "Margin", Integer.valueOf(outer));
+                        xStyleProps.setPropertyValue(sides[k] + "Border", line[k]);
+                        xStyleProps.setPropertyValue(sides[k] + "BorderDistance", Integer.valueOf(Math.max(0, margin[k] - outer - width[k])));
+                    }
+                } else {
+                    // 쪽 모양 테두리는 머리말 · 꼬리말 바깥에만 그릴 수 있다. 머리말에 고정한 선으로 쪽마다 같은 자리에 그린다
+                    pageBoxes.put(styleName, new Object[] { inner, width, line });
+                }
+            }
+            if (bf.fill != null && (bf.fill.isColorFill() || bf.fill.isGradFill() || bf.fill.isImageFill())) {
+                ConvGraphics.applyFill(wContext, xStyleProps, bf.fill);
+                // 채울 영역: 종이(PAPER)면 쪽 전체, 쪽(PAGE) · 테두리(BORDER)면 테두리 안
+                xStyleProps.setPropertyValue("BackgroundFullSize", Boolean.valueOf(pbf.fillArea == 0));
+            }
+        } catch (java.lang.Exception e) {
+            log.log(Level.SEVERE, e.toString(), e);
+        }
+    }
+
+    /** 모든 내용을 넣은 뒤 부른다: 머리말(없으면 꼬리말)에 쪽 테두리 선을 쪽 기준 위치로 넣는다 */
+    // 바탕쪽을 그릴 쪽 모양 이름 → 구역 정의
+    private static Map<String, Ctrl_SectionDef> masterStyles = new java.util.LinkedHashMap<String, Ctrl_SectionDef>();
+
+    /** 빈 문단(문단 끝 · 빈칸뿐)이 아닌 내용이 있는가 */
+    static boolean hasContent(List<HwpParagraph> paras) {
+        return paras != null && paras.stream()
+                .filter(para -> para != null && para.p != null)
+                .flatMap(para -> para.p.stream())
+                .anyMatch(c -> c != null && !(c instanceof HwpDoc.paragraph.Ctrl_Character)
+                        && !(c instanceof HwpDoc.paragraph.ParaText && ((HwpDoc.paragraph.ParaText) c).text.trim().isEmpty()));
+    }
+
+    /**
+     * 바탕쪽을 쪽마다 그린다 — 쪽 모양의 머리말(없으면 꼬리말, 둘 다 없으면 본문 위치를 바꾸지 않는 얇은 머리말을 켠다)에 고정한 글 상자를
+     * 본문 영역(바탕쪽 글 영역)에 놓고 바탕쪽 문단을 그 안에 그린다. 글 뒤에 놓고 본문 글은 지나가게 한다.
+     * 양 쪽(BOTH) · 홀수 쪽(ODD) · 짝수 쪽(EVEN)을 그린다. 종류를 알 수 없는 여러 바탕쪽(HWP) · 마지막 쪽 · 임의 쪽 ·
+     * 첫 쪽 감추기는 그리지 않는다.
+     */
+    public static void drawMasterPages(WriterContext wContext) {
+        if (masterStyles.isEmpty()) return;
+        XNameContainer xFamily;
+        try {
+            XStyleFamiliesSupplier xSupplier = (XStyleFamiliesSupplier) UnoRuntime
+                    .queryInterface(XStyleFamiliesSupplier.class, wContext.mMyDocument);
+            XNameAccess xFamilies = (XNameAccess) UnoRuntime.queryInterface(XNameAccess.class, xSupplier.getStyleFamilies());
+            xFamily = (XNameContainer) UnoRuntime.queryInterface(XNameContainer.class, xFamilies.getByName("PageStyles"));
+        } catch (java.lang.Exception e) {
+            log.log(Level.SEVERE, e.toString(), e);
+            return;
+        }
+        for (Map.Entry<String, Ctrl_SectionDef> e : masterStyles.entrySet()) {
+            Ctrl_SectionDef secd = e.getValue();
+            try {
+                if (!xFamily.hasByName(e.getKey())) {
+                    continue;
+                }
+                XPropertySet props = (XPropertySet) UnoRuntime.queryInterface(XPropertySet.class, xFamily.getByName(e.getKey()));
+                List<Ctrl_SectionDef.MasterPage> mps = new ArrayList<Ctrl_SectionDef.MasterPage>();
+                for (Ctrl_SectionDef.MasterPage mp : secd.masterPages) {
+                    if (hasContent(mp.paras)) mps.add(mp);
+                }
+                if (mps.isEmpty()) {   // 바탕쪽 정보를 읽지 못했을 때 — 문단 전체를 양 쪽으로
+                    Ctrl_SectionDef.MasterPage all = new Ctrl_SectionDef.MasterPage();
+                    all.paras = secd.paras;
+                    mps.add(all);
+                }
+                if (secd.hideMasterPage) {
+                    continue;
+                }
+                boolean unknown = mps.size() > 1 && mps.stream().anyMatch(mp -> mp.type == null);
+                boolean both = mps.stream().anyMatch(mp -> mp.type == null || "BOTH".equals(mp.type));
+                boolean oddEven = mps.stream().anyMatch(mp -> "ODD".equals(mp.type) || "EVEN".equals(mp.type));
+                if (unknown || (both && oddEven)) {
+                    continue;
+                }
+                String band = masterBand(props);
+                if (band == null) {
+                    continue;
+                }
+                boolean shared = Boolean.TRUE.equals(props.getPropertyValue(band + "IsShared"));
+                for (Ctrl_SectionDef.MasterPage mp : mps) {
+                    String type = mp.type == null ? "BOTH" : mp.type;
+                    List<String> names = new ArrayList<String>();
+                    switch (type) {
+                    case "BOTH":
+                        names.add(band + "Text");
+                        if (!shared) names.add(band + "TextLeft");
+                        try {
+                            if (!Boolean.TRUE.equals(props.getPropertyValue("FirstIsShared"))) names.add(band + "TextFirst");
+                        } catch (com.sun.star.beans.UnknownPropertyException ignore) {
+                        }
+                        break;
+                    case "ODD":
+                    case "EVEN":
+                        if (shared) {
+                            continue;
+                        }
+                        names.add(band + ("ODD".equals(type) ? "TextRight" : "TextLeft"));
+                        break;
+                    default:    // LAST_PAGE · OPTIONAL_PAGE
+                        continue;
+                    }
+                    List<XText> texts = new ArrayList<XText>();
+                    for (String n : names) {
+                        XText t = UnoRuntime.queryInterface(XText.class, props.getPropertyValue(n));
+                        if (t == null) continue;
+                        boolean seen = false;
+                        for (XText u : texts) seen |= UnoRuntime.areSame(u, t);
+                        if (!seen) texts.add(t);
+                    }
+                    for (XText t : texts) {
+                        insertMasterFrame(wContext, t, secd, mp);
+                    }
+                }
+            } catch (java.lang.Exception ex) {
+                log.log(Level.SEVERE, ex.toString(), ex);
+            }
+        }
+    }
+
+    /** 바탕쪽 글 상자를 걸 띠 — 머리말, 없으면 꼬리말, 둘 다 없으면 본문 위치를 그대로 두는 1mm 머리말을 켠다 */
+    private static String masterBand(XPropertySet props) throws java.lang.Exception {
+        if (Boolean.TRUE.equals(props.getPropertyValue("HeaderIsOn"))) return "Header";
+        if (Boolean.TRUE.equals(props.getPropertyValue("FooterIsOn"))) return "Footer";
+        int top = ((Number) props.getPropertyValue("TopMargin")).intValue();
+        int h = Math.min(100, top);
+        if (h < 50) return null;
+        props.setPropertyValue("HeaderIsOn", Boolean.TRUE);
+        props.setPropertyValue("HeaderIsShared", Boolean.TRUE);
+        props.setPropertyValue("HeaderIsDynamicHeight", Boolean.FALSE);
+        props.setPropertyValue("HeaderBodyDistance", Integer.valueOf(0));
+        props.setPropertyValue("HeaderHeight", Integer.valueOf(h));
+        props.setPropertyValue("TopMargin", Integer.valueOf(top - h));
+        return "Header";
+    }
+
+    private static void insertMasterFrame(WriterContext wContext, XText text, Ctrl_SectionDef secd, Ctrl_SectionDef.MasterPage mp)
+            throws java.lang.Exception, HwpParseException {
+        Page pg = secd.page;
+        int w = mp.textWidth > 0 ? mp.textWidth : pg.width - pg.marginLeft - pg.marginRight;
+        int h = mp.textHeight > 0 ? mp.textHeight : pg.height - pg.marginTop - pg.marginBottom - pg.marginHeader - pg.marginFooter;
+        int x = Transform.translateHwp2Office(pg.marginLeft);
+        int y = Transform.translateHwp2Office(pg.marginTop + pg.marginHeader);
+        Object obj = wContext.mMSF.createInstance("com.sun.star.text.TextFrame");
+        com.sun.star.text.XTextFrame frame = UnoRuntime.queryInterface(com.sun.star.text.XTextFrame.class, obj);
+        XPropertySet fp = UnoRuntime.queryInterface(XPropertySet.class, obj);
+        fp.setPropertyValue("AnchorType", com.sun.star.text.TextContentAnchorType.AT_PARAGRAPH);
+        fp.setPropertyValue("SizeType", Short.valueOf(com.sun.star.text.SizeType.FIX));
+        fp.setPropertyValue("WidthType", Short.valueOf(com.sun.star.text.SizeType.FIX));
+        fp.setPropertyValue("Width", Integer.valueOf(Transform.translateHwp2Office(Math.max(w, 100))));
+        fp.setPropertyValue("Height", Integer.valueOf(Transform.translateHwp2Office(Math.max(h, 100))));
+        fp.setPropertyValue("HoriOrient", Short.valueOf(com.sun.star.text.HoriOrientation.NONE));
+        fp.setPropertyValue("HoriOrientRelation", Short.valueOf(com.sun.star.text.RelOrientation.PAGE_FRAME));
+        fp.setPropertyValue("HoriOrientPosition", Integer.valueOf(x));
+        fp.setPropertyValue("VertOrient", Short.valueOf(com.sun.star.text.VertOrientation.NONE));
+        fp.setPropertyValue("VertOrientRelation", Short.valueOf(com.sun.star.text.RelOrientation.PAGE_FRAME));
+        fp.setPropertyValue("VertOrientPosition", Integer.valueOf(y));
+        fp.setPropertyValue("IsFollowingTextFlow", Boolean.FALSE);
+        com.sun.star.table.BorderLine2 none = new com.sun.star.table.BorderLine2();
+        for (String side : new String[] { "Left", "Right", "Top", "Bottom" }) {
+            fp.setPropertyValue(side + "Border", none);
+            fp.setPropertyValue(side + "BorderDistance", Integer.valueOf(0));
+            fp.setPropertyValue(side + "Margin", Integer.valueOf(0));
+        }
+        fp.setPropertyValue("FillStyle", com.sun.star.drawing.FillStyle.NONE);
+        XTextCursor anchor = text.createTextCursor();
+        anchor.gotoStart(false);
+        text.insertTextContent(anchor, frame, false);
+        // 끼운 뒤 다시 한 번(끼울 때 위치가 기본값으로 돌아가는 경우가 있다)
+        fp.setPropertyValue("HoriOrientPosition", Integer.valueOf(x));
+        fp.setPropertyValue("VertOrientPosition", Integer.valueOf(y));
+        fp.setPropertyValue("TextWrap", com.sun.star.text.WrapTextMode.THROUGH);
+        fp.setPropertyValue("Opaque", Boolean.FALSE);
+
+        XText frameText = frame.getText();
+        XTextCursor cursor = frameText.createTextCursor();
+        WriterContext ctx = new WriterContext();
+        ctx.mContext = wContext.mContext;
+        ctx.mDesktop = wContext.mDesktop;
+        ctx.mMCF = wContext.mMCF;
+        ctx.mMSF = wContext.mMSF;
+        ctx.mMyDocument = wContext.mMyDocument;
+        ctx.userHomeDir = wContext.userHomeDir;
+        ctx.mText = frameText;
+        ctx.mTextCursor = cursor;
+        HwpCallback callback = new HwpCallback() {
+            @Override
+            public void onAutoNumber(Ctrl_AutoNumber autoNumber, int paraStyleID, int paraShapeID) {
+                try {
+                    XTextField field;
+                    XPropertySet fieldProps;
+                    if (autoNumber.numType == Ctrl_AutoNumber.NumType.TOTAL_PAGE) {
+                        field = UnoRuntime.queryInterface(XTextField.class, wContext.mMSF.createInstance("com.sun.star.text.textfield.PageCount"));
+                        fieldProps = UnoRuntime.queryInterface(XPropertySet.class, field);
+                    } else {
+                        field = UnoRuntime.queryInterface(XTextField.class, wContext.mMSF.createInstance("com.sun.star.text.textfield.PageNumber"));
+                        fieldProps = UnoRuntime.queryInterface(XPropertySet.class, field);
+                        fieldProps.setPropertyValue("SubType", PageNumberType.CURRENT);
+                    }
+                    fieldProps.setPropertyValue("NumberingType", NumberingType.ARABIC);
+                    frameText.insertTextContent(cursor, field, false);
+                    cursor.gotoEnd(false);
+                } catch (Exception ex) {
+                    log.log(Level.SEVERE, ex.toString(), ex);
+                }
+            }
+        };
+        for (HwpParagraph para : mp.paras) {
+            HwpRecurs.printParaRecurs(ctx, wContext, para, callback, 2);
+        }
+        HwpRecurs.removeLastParaBreak(cursor);
+    }
+
+    public static void drawPageBoxes(WriterContext wContext) {
+        try {
+            if (pageBoxes.isEmpty()) return;
+            XStyleFamiliesSupplier xSupplier = (XStyleFamiliesSupplier) UnoRuntime
+                    .queryInterface(XStyleFamiliesSupplier.class, wContext.mMyDocument);
+            XNameAccess xFamilies = (XNameAccess) UnoRuntime.queryInterface(XNameAccess.class, xSupplier.getStyleFamilies());
+            XNameContainer xFamily = (XNameContainer) UnoRuntime.queryInterface(XNameContainer.class, xFamilies.getByName("PageStyles"));
+            for (java.util.Map.Entry<String, Object[]> e : pageBoxes.entrySet()) {
+                if (!xFamily.hasByName(e.getKey())) continue;
+                XPropertySet props = (XPropertySet) UnoRuntime.queryInterface(XPropertySet.class, xFamily.getByName(e.getKey()));
+                String band = Boolean.TRUE.equals(props.getPropertyValue("HeaderIsOn")) ? "Header"
+                        : Boolean.TRUE.equals(props.getPropertyValue("FooterIsOn")) ? "Footer" : null;
+                if (band == null) continue;
+                java.util.List<XText> texts = new java.util.ArrayList<>();
+                java.util.List<String> names = new java.util.ArrayList<>();
+                names.add(band + "Text");
+                if (!Boolean.TRUE.equals(props.getPropertyValue(band + "IsShared"))) names.add(band + "TextLeft");
+                try {
+                    if (!Boolean.TRUE.equals(props.getPropertyValue("FirstIsShared"))) names.add(band + "TextFirst");
+                } catch (com.sun.star.beans.UnknownPropertyException ignore) {
+                }
+                for (String n : names) {
+                    XText t = UnoRuntime.queryInterface(XText.class, props.getPropertyValue(n));
+                    if (t == null) continue;
+                    boolean seen = false;
+                    for (XText u : texts) seen |= UnoRuntime.areSame(u, t);
+                    if (!seen) texts.add(t);
+                }
+                int pageW = ((Number) props.getPropertyValue("Width")).intValue();
+                int pageH = ((Number) props.getPropertyValue("Height")).intValue();
+                int[] inner = (int[]) e.getValue()[0];
+                int[] width = (int[]) e.getValue()[1];
+                com.sun.star.table.BorderLine2[] line = (com.sun.star.table.BorderLine2[]) e.getValue()[2];
+                // 바깥 끝(종이 가장자리 기준)
+                int left = inner[0] - width[0], right = pageW - (inner[1] - width[1]);
+                int top = inner[2] - width[2], bottom = pageH - (inner[3] - width[3]);
+                for (XText t : texts) {
+                    for (int k = 0; k < 4; k++) {
+                        if (width[k] <= 0) continue;
+                        for (double[] stroke : strokes(line[k], width[k])) {
+                            // stroke = {바깥 끝에서 선 가운데까지, 선 두께}
+                            int c = (int) Math.round(stroke[0]);
+                            int lw = (int) Math.max(1, Math.round(stroke[1]));
+                            switch (k) {
+                            case 0: insertBoxLine(wContext, t, left + c, top, 0, bottom - top, lw, line[k]); break;
+                            case 1: insertBoxLine(wContext, t, right - c, top, 0, bottom - top, lw, line[k]); break;
+                            case 2: insertBoxLine(wContext, t, left, top + c, right - left, 0, lw, line[k]); break;
+                            default: insertBoxLine(wContext, t, left, bottom - c, right - left, 0, lw, line[k]); break;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (java.lang.Exception e) {
+            log.log(Level.SEVERE, e.toString(), e);
+        }
+    }
+
+    /** 선 모양별 획: 홑선 1개, 겹선(이중 · 굵고 가는) 2개. 굵기 비율은 쪽 테두리 변환과 같게 */
+    private static java.util.List<double[]> strokes(com.sun.star.table.BorderLine2 b, int w) {
+        java.util.List<double[]> r = new java.util.ArrayList<>();
+        if (b.InnerLineWidth > 0 && b.OuterLineWidth > 0) {
+            double outer = b.OuterLineWidth, gap = b.LineDistance, in = b.InnerLineWidth;
+            double sum = outer + gap + in;
+            double scale = sum > 0 ? w / sum : 1;
+            r.add(new double[] { outer * scale / 2, outer * scale });
+            r.add(new double[] { (outer + gap) * scale + in * scale / 2, in * scale });
+        } else {
+            r.add(new double[] { w / 2.0, w });
+        }
+        return r;
+    }
+
+    private static void insertBoxLine(WriterContext wContext, XText text, int x, int y, int w, int h, int lineWidth,
+            com.sun.star.table.BorderLine2 b) throws java.lang.Exception {
+        Object obj = wContext.mMSF.createInstance("com.sun.star.drawing.LineShape");
+        com.sun.star.drawing.XShape shape = UnoRuntime.queryInterface(com.sun.star.drawing.XShape.class, obj);
+        XPropertySet p = UnoRuntime.queryInterface(XPropertySet.class, obj);
+        shape.setSize(new com.sun.star.awt.Size(w, h));
+        p.setPropertyValue("AnchorType", com.sun.star.text.TextContentAnchorType.AT_PARAGRAPH);
+        p.setPropertyValue("HoriOrient", Short.valueOf(com.sun.star.text.HoriOrientation.NONE));
+        p.setPropertyValue("HoriOrientRelation", Short.valueOf(com.sun.star.text.RelOrientation.PAGE_FRAME));
+        p.setPropertyValue("HoriOrientPosition", Integer.valueOf(x));
+        p.setPropertyValue("VertOrient", Short.valueOf(com.sun.star.text.VertOrientation.NONE));
+        p.setPropertyValue("VertOrientRelation", Short.valueOf(com.sun.star.text.RelOrientation.PAGE_FRAME));
+        p.setPropertyValue("VertOrientPosition", Integer.valueOf(y));
+        p.setPropertyValue("IsFollowingTextFlow", Boolean.FALSE);
+        XTextCursor cursor = text.createTextCursor();
+        cursor.gotoStart(false);
+        text.insertTextContent(cursor, UnoRuntime.queryInterface(com.sun.star.text.XTextContent.class, obj), false);
+        // 끼운 뒤 다시 한 번(끼울 때 위치가 기본값으로 돌아가는 경우가 있다)
+        p.setPropertyValue("HoriOrientPosition", Integer.valueOf(x));
+        p.setPropertyValue("VertOrientPosition", Integer.valueOf(y));
+        p.setPropertyValue("TextWrap", com.sun.star.text.WrapTextMode.THROUGH);
+        p.setPropertyValue("Opaque", Boolean.FALSE);
+        p.setPropertyValue("LineColor", Integer.valueOf(b.Color));
+        p.setPropertyValue("LineWidth", Integer.valueOf(lineWidth));
+        com.sun.star.drawing.LineDash dash = null;
+        switch (b.LineStyle) {
+        case com.sun.star.table.BorderLineStyle.DOTTED:
+            dash = new com.sun.star.drawing.LineDash(com.sun.star.drawing.DashStyle.RECTRELATIVE, (short) 1, 100, (short) 0, 0, 100);
+            break;
+        case com.sun.star.table.BorderLineStyle.DASHED:
+        case com.sun.star.table.BorderLineStyle.FINE_DASHED:
+            dash = new com.sun.star.drawing.LineDash(com.sun.star.drawing.DashStyle.RECTRELATIVE, (short) 0, 0, (short) 1, 300, 200);
+            break;
+        case com.sun.star.table.BorderLineStyle.DASH_DOT:
+            dash = new com.sun.star.drawing.LineDash(com.sun.star.drawing.DashStyle.RECTRELATIVE, (short) 1, 100, (short) 1, 300, 150);
+            break;
+        case com.sun.star.table.BorderLineStyle.DASH_DOT_DOT:
+            dash = new com.sun.star.drawing.LineDash(com.sun.star.drawing.DashStyle.RECTRELATIVE, (short) 2, 100, (short) 1, 300, 150);
+            break;
+        default:
+            break;
+        }
+        if (dash != null) {
+            p.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.DASH);
+            p.setPropertyValue("LineDash", dash);
+        } else {
+            p.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.SOLID);
+        }
+    }
 }
