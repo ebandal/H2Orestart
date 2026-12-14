@@ -2356,6 +2356,9 @@ public class ConvGraphics {
         setPositionLO(xProps, shape, xOffsetToAdd, yOffsetToAdd);
     }
     
+    /** 표 셀 내용을 쓰는 중이면 0 보다 크다 (ConvTable.setCellPara) */
+    static int cellDepth = 0;
+
     private static void setPositionLO(XPropertySet xProps, Ctrl_GeneralShape shape, int xOffsetToAdd, int yOffsetToAdd)
             throws SkipDrawingException {
         int posX = 0;
@@ -2536,6 +2539,11 @@ public class ConvGraphics {
                         } catch (UnknownPropertyException | PropertyVetoException | IllegalArgumentException
                                 | WrappedTargetException e) {
                             log.severe("AnchorType has Exception");
+                        }
+                        // 본문 영역으로 제한: 한글은 표 셀 안 개체를 셀 밖으로 내보내지 않는다 (위치가 음수여도 셀 안으로)
+                        // (기존: 셀 위로 벗어나 그려졌다). 본문의 개체는 그대로 둔다 (LibreOffice 는 다음 쪽으로 밀어 쪽 수가 늘었다)
+                        if (cellDepth > 0 && xProps.getPropertySetInfo().hasPropertyByName("IsFollowingTextFlow")) {
+                            xProps.setPropertyValue("IsFollowingTextFlow", shape.flowWithText);
                         }
                         switch (shape.vertAlign) {
                         case TOP:

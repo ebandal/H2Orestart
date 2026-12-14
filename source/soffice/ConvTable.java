@@ -1402,6 +1402,16 @@ public class ConvTable {
 
     private static void setCellPara(String cellName, TblCell cell, XTextTable xtable, Ctrl_Table table,
             WriterContext wContext, HwpCallback cb, int step) throws HwpParseException {
+        ConvGraphics.cellDepth++;
+        try {
+            setCellParaImpl(cellName, cell, xtable, table, wContext, cb, step);
+        } finally {
+            ConvGraphics.cellDepth--;
+        }
+    }
+
+    private static void setCellParaImpl(String cellName, TblCell cell, XTextTable xtable, Ctrl_Table table,
+            WriterContext wContext, HwpCallback cb, int step) throws HwpParseException {
         XCell xCell = xtable.getCellByName(cellName);
         if (xCell == null) {
             log.fine("Can't get CellName:" + cellName);
