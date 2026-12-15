@@ -52,6 +52,8 @@ public class WShape {
     public int zOrder;
     /** 바탕쪽 개체 (가져오기가 머리말에 넣은 것). 머리말이 아니라 바탕쪽에 쓴다 */
     public boolean masterPage;
+    /** 사각형 모서리 곡률(%) */
+    public int ratio;
 
     // 그림
     /** content.hpf 의 항목 id (예: image1) */

@@ -1549,6 +1549,13 @@ public class LoToHwpx {
                 s = new WShape(WShape.Kind.RECT);
                 drawLine(op, s);
                 fill(op, s);
+                // 모서리 곡률(%) (가져오기 insertRECTANGLE 의 역)
+                com.sun.star.drawing.XShape xs = UnoRuntime.queryInterface(com.sun.star.drawing.XShape.class, obj);
+                if (xs != null && op.getPropertySetInfo().hasPropertyByName("CornerRadius")) {
+                    int radius = AnyConverter.toInt(op.getPropertyValue("CornerRadius"));
+                    int shortSide = Math.min(xs.getSize().Width, xs.getSize().Height);
+                    if (radius > 0 && shortSide > 0) s.ratio = Math.min(50, (int) Math.round(radius * 100.0 / shortSide));
+                }
             }
             }
         } else if (si.supportsService("com.sun.star.drawing.EllipseShape")) {

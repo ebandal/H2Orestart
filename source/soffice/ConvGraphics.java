@@ -1319,6 +1319,12 @@ public class ConvGraphics {
             // fill color
             setFillStyle(wOuterContext, xPropsSet, shape.fill);
             setLineStyle(xPropsSet, shape);
+            // 모서리 곡률(%): 짧은 변에 대한 비율 (20 둥근 모양, 50 반원)
+            if (shape instanceof Ctrl_ShapeRect && ((Ctrl_ShapeRect) shape).curv > 0) {
+                int shortSide = Math.min(Math.abs(shape.curWidth), Math.abs(shape.curHeight));
+                xPropsSet.setPropertyValue("CornerRadius",
+                        Transform.translateHwp2Office(shortSide) * ((Ctrl_ShapeRect) shape).curv / 100);
+            }
 
             if (wOuterContext.version >= 72) {
                 TextContentAnchorType anchorType = (TextContentAnchorType) xPropsSet.getPropertyValue("AnchorType");
@@ -3218,21 +3224,17 @@ public class ConvGraphics {
 	                xPropSet.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.DASH);
 	                xPropSet.setPropertyValue("LineDashName", "Dot");
 	                break;
-	            case DOUBLE_SLIM:
-	                xPropSet.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.DASH);
-	                xPropSet.setPropertyValue("LineDashName", "Dot");
+	            case DOUBLE_SLIM:   // 이중선: 그리기 도형은 이중선이 없어 실선으로 (점선보다 한글과 가깝다)
+	                xPropSet.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.SOLID);
 	                break;
-	            case SLIM_THICK:
-	                xPropSet.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.DASH);
-	                xPropSet.setPropertyValue("LineDashName", "Dot");
+	            case SLIM_THICK:   // 이중선: 그리기 도형은 이중선이 없어 실선으로 (점선보다 한글과 가깝다)
+	                xPropSet.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.SOLID);
 	                break;
-	            case THICK_SLIM:
-	                xPropSet.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.DASH);
-	                xPropSet.setPropertyValue("LineDashName", "Dot");
+	            case THICK_SLIM:   // 이중선: 그리기 도형은 이중선이 없어 실선으로 (점선보다 한글과 가깝다)
+	                xPropSet.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.SOLID);
 	                break;
-	            case SLIM_THICK_SLIM:
-	                xPropSet.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.DASH);
-	                xPropSet.setPropertyValue("LineDashName", "Dot");
+	            case SLIM_THICK_SLIM:   // 이중선: 그리기 도형은 이중선이 없어 실선으로 (점선보다 한글과 가깝다)
+	                xPropSet.setPropertyValue("LineStyle", com.sun.star.drawing.LineStyle.SOLID);
 	                break;
 	            }
 	            // xPropSet.setPropertyValue("LineDash", lineDash);

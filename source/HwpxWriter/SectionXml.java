@@ -444,7 +444,7 @@ final class SectionXml {
         case CURVE:     return "";
         // 줄 바꿈은 한글처럼 기호 문자 ␍␊ 로 쓴다
         case TEXTART:   return " text=\"" + Xml.esc(s.artText.replace("\n", "\u240D\u240A")) + "\"";
-        default:        return " ratio=\"0\"";
+        default:        return " ratio=\"" + s.ratio + "\"";
         }
     }
 

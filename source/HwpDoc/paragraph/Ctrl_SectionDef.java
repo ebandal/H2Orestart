@@ -337,6 +337,11 @@ public class Ctrl_SectionDef extends Ctrl {
 		            	HwpxFile hwpx = context.getHwpx();
 		            	if (hwpx!=null) {
 							Document masterDoc = hwpx.getDocument("Contents/" + pageName + ".xml");
+							// 마지막 쪽/임의 쪽 바탕쪽은 그 쪽에만 나온다. 모든 쪽에 넣지 않는다
+							String masterType = masterDoc==null ? null : masterDoc.getDocumentElement().getAttribute("type");
+							if ("LAST_PAGE".equals(masterType) || "OPTIONAL_PAGE".equals(masterType)) {
+								masterDoc = null;
+							}
 							if (masterDoc!=null) {
 						        Element element = masterDoc.getDocumentElement();
 						        if (this.paras==null)
