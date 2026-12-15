@@ -66,6 +66,9 @@ import com.sun.star.text.XTextDocument;
 import com.sun.star.text.XTextField;
 import com.sun.star.table.BorderLine2;
 import com.sun.star.uno.AnyConverter;
+import com.sun.star.container.XNamed;
+import com.sun.star.drawing.XDrawPage;
+import com.sun.star.drawing.XDrawPageSupplier;
 import com.sun.star.uno.Exception;
 import com.sun.star.uno.UnoRuntime;
 
@@ -80,6 +83,9 @@ import HwpDoc.paragraph.Ctrl_ColumnDef;
 import HwpDoc.paragraph.Ctrl_HeadFoot;
 import HwpDoc.paragraph.Ctrl_PageNumPos;
 import HwpDoc.paragraph.Ctrl_SectionDef;
+import HwpDoc.paragraph.Ctrl;
+import HwpDoc.paragraph.Ctrl_Common.TextWrap;
+import HwpDoc.paragraph.Ctrl_GeneralShape;
 import HwpDoc.paragraph.Ctrl_ShapePic;
 import HwpDoc.paragraph.HwpParagraph;
 import HwpDoc.section.Page;
@@ -439,22 +445,8 @@ public class ConvPage {
                 xStyleProps.setPropertyValue("FooterIsOn", false);
             }
 
-            // 쪽 테두리/배경. 바탕쪽 그림이 있으면 그것이 배경 그림이 된다 (아래)
+            // 쪽 테두리/배경. 바탕쪽 개체는 문서를 다 넣은 뒤 머리말에 넣는다 (insertMasterPages)
             setPageBorderFill(wContext, xStyleProps, secd);
-
-            // BackColor,BackTransparent,
-            if (secd.paras!=null) {
-                Optional<Ctrl_ShapePic> picOp = secd.paras.stream()
-                                                          .filter(para -> para.p!=null)
-                                                          .flatMap(para -> para.p.stream())
-                                                          .filter(ctrl -> (ctrl!=null) && (ctrl instanceof Ctrl_ShapePic))
-                                                          .map(ctrl -> (Ctrl_ShapePic)ctrl)
-                                                          .findFirst();
-                if (picOp.isPresent()) {
-                    setBackGraphic(wContext, xStyleProps, picOp.get());
-                }
-            }
-            // BackGraphicURL,BackGraphicFilter,BackGraphicLocation,
 
         } catch (Exception e) {
             log.log(Level.SEVERE, e.toString(), e);
@@ -464,6 +456,99 @@ public class ConvPage {
         pageMap.put(customIndex, secd);
         customIndex++;
         return styleName;
+    }
+
+    /**
+     * 바탕쪽 개체(글자처럼 취급하지 않는 그림/도형)를 머리말(없으면 꼬리말)에 쪽 기준 위치로 넣어 매 쪽 글 뒤에 나오게 한다.
+     * LibreOffice 에는 바탕쪽이 없어 머리말에 고정한 개체로 흉내낸다. 머리말/꼬리말이 모두 없으면 첫 그림을 쪽 배경 그림으로 둔다.
+     * 머리말 내용을 다 넣은 뒤에 불러야 한다 (머리말을 넣을 때 기존 내용을 지운다)
+     */
+    /** 바탕쪽에서 온 개체 이름 앞부분 (HWPX 저장에서 바탕쪽으로 되돌린다) */
+    public static final String MASTER_PAGE_PREFIX = "h2o-masterpage-";
+
+    public static void insertMasterPages(WriterContext wContext) {
+        for (Map.Entry<Integer, Ctrl_SectionDef> entry : pageMap.entrySet()) {
+            Ctrl_SectionDef secd = entry.getValue();
+            if (secd == null || secd.paras == null || secd.hideMasterPage) continue;
+            List<Ctrl_GeneralShape> shapes = new ArrayList<Ctrl_GeneralShape>();
+            for (HwpParagraph para : secd.paras) {
+                if (para.p == null) continue;
+                for (Ctrl c : para.p) {
+                    if (c instanceof Ctrl_GeneralShape && !((Ctrl_GeneralShape) c).treatAsChar) {
+                        shapes.add((Ctrl_GeneralShape) c);
+                    }
+                }
+            }
+            if (shapes.isEmpty()) continue;
+            try {
+                XStyleFamiliesSupplier xSupplier = UnoRuntime.queryInterface(XStyleFamiliesSupplier.class, wContext.mMyDocument);
+                XNameAccess xFamilies = UnoRuntime.queryInterface(XNameAccess.class, xSupplier.getStyleFamilies());
+                XNameContainer xFamily = UnoRuntime.queryInterface(XNameContainer.class, xFamilies.getByName("PageStyles"));
+                XPropertySet ps = UnoRuntime.queryInterface(XPropertySet.class, xFamily.getByName(pageStyleNameMap.get(entry.getKey())));
+                String which = null;
+                if (AnyConverter.toBoolean(ps.getPropertyValue("HeaderIsOn"))) {
+                    which = "Header";
+                } else if (AnyConverter.toBoolean(ps.getPropertyValue("FooterIsOn"))) {
+                    which = "Footer";
+                }
+                if (which == null) {
+                    for (Ctrl_GeneralShape shape : shapes) {
+                        if (shape instanceof Ctrl_ShapePic) {
+                            setBackGraphic(wContext, ps, (Ctrl_ShapePic) shape);
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                List<String> texts = new ArrayList<String>();
+                texts.add(which + "Text");
+                if (!AnyConverter.toBoolean(ps.getPropertyValue(which + "IsShared"))) {
+                    texts.add(which + "TextLeft");
+                }
+                try {
+                    if (!AnyConverter.toBoolean(ps.getPropertyValue("FirstIsShared"))) {
+                        texts.add(which + "TextFirst");
+                    }
+                } catch (UnknownPropertyException e) {
+                    // 이전 버전 LibreOffice
+                }
+                XDrawPage drawPage = UnoRuntime.queryInterface(XDrawPageSupplier.class, wContext.mMyDocument).getDrawPage();
+                for (String name : texts) {
+                    int before = drawPage.getCount();
+                    XText xText = UnoRuntime.queryInterface(XText.class, ps.getPropertyValue(name));
+                    if (xText == null) continue;
+                    WriterContext context2 = new WriterContext();
+                    context2.mContext = wContext.mContext;
+                    context2.mDesktop = wContext.mDesktop;
+                    context2.mMCF = wContext.mMCF;
+                    context2.mMSF = wContext.mMSF;
+                    context2.mMyDocument = wContext.mMyDocument;
+                    context2.userHomeDir = wContext.userHomeDir;
+                    context2.mText = xText;
+                    context2.mTextCursor = xText.createTextCursor();
+                    context2.mTextCursor.gotoEnd(false);
+                    for (Ctrl_GeneralShape shape : shapes) {
+                        // 바탕쪽은 본문 뒤에 그린다
+                        TextWrap wrap = shape.textWrap;
+                        shape.textWrap = TextWrap.BEHIND_TEXT;
+                        try {
+                            ConvGraphics.insertShape(context2, shape, 2);
+                        } finally {
+                            shape.textWrap = wrap;
+                        }
+                    }
+                    // 저장할 때 바탕쪽으로 되돌리도록 이름에 표시한다
+                    for (int i = before; i < drawPage.getCount(); i++) {
+                        XNamed named = UnoRuntime.queryInterface(XNamed.class, drawPage.getByIndex(i));
+                        if (named != null) {
+                            named.setName(MASTER_PAGE_PREFIX + (i - before + 1));
+                        }
+                    }
+                }
+            } catch (Exception | HwpParseException e) {
+                log.log(Level.SEVERE, e.toString(), e);
+            }
+        }
     }
 
     /**

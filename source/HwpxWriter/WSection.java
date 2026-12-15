@@ -44,6 +44,11 @@ public class WSection {
 
     public final List<HeaderFooter> headerFooters = new ArrayList<HeaderFooter>();
 
+    /** 바탕쪽(양쪽) 문단. 비어 있으면 바탕쪽을 쓰지 않는다 */
+    public final List<WParagraph> masterPage = new ArrayList<WParagraph>();
+    /** 바탕쪽 파일 번호 (Contents/masterpageN.xml). 패키지를 만들 때 정한다 */
+    public int masterPageIndex = -1;
+
     /** 쪽 번호 위치 (hp:pageNum). null 이면 쓰지 않는다 */
     public String pageNumPos;
     /** 쪽 번호 모양 (DIGIT, ROMAN_CAPITAL, ...) */

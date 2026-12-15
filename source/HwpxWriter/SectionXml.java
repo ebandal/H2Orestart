@@ -364,6 +364,23 @@ final class SectionXml {
         sb.append("</hp:subList></").append(tag).append("></hp:ctrl>");
     }
 
+    /** 바탕쪽 파일 (Contents/masterpageN.xml): 한글 2022 출력과 같은 모양 */
+    static String masterPage(WDocument doc, WSection sec) {
+        StringBuilder sb = new StringBuilder(4096);
+        sb.append(Xml.DECL);
+        sb.append("<masterPage").append(Xml.NS).append(" id=\"masterpage").append(sec.masterPageIndex)
+          .append("\" type=\"BOTH\" pageNumber=\"0\" pageDuplicate=\"0\" pageFront=\"0\">");
+        sb.append("<hp:subList id=\"\" textDirection=\"HORIZONTAL\" lineWrap=\"BREAK\" vertAlign=\"TOP\" linkListIDRef=\"0\" linkListNextIDRef=\"0\" textWidth=\"")
+          .append(sec.pageWidth - sec.marginLeft - sec.marginRight).append("\" textHeight=\"")
+          .append(sec.pageHeight - sec.marginTop - sec.marginBottom - sec.marginHeader - sec.marginFooter)
+          .append("\" hasTextRef=\"0\" hasNumRef=\"0\">");
+        for (WParagraph p : sec.masterPage) {
+            paragraph(sb, sec, p, false);
+        }
+        sb.append("</hp:subList></masterPage>");
+        return sb.toString();
+    }
+
     /** 머리말/꼬리말과 쪽 번호 위치. 구역 정의 다음에 둔다 (가져오기가 구역의 쪽 스타일을 먼저 만든다) */
     private static void headerFooters(StringBuilder sb, WSection sec) {
         int textWidth = sec.pageWidth - sec.marginLeft - sec.marginRight;
@@ -455,7 +472,7 @@ final class SectionXml {
     }
 
     private static void secPr(StringBuilder sb, WSection s) {
-        sb.append("<hp:secPr id=\"\" textDirection=\"HORIZONTAL\" spaceColumns=\"1134\" tabStop=\"8000\" tabStopVal=\"4000\" tabStopUnit=\"HWPUNIT\" outlineShapeIDRef=\"0\" memoShapeIDRef=\"0\" textVerticalWidthHead=\"0\" masterPageCnt=\"0\">");
+        sb.append("<hp:secPr id=\"\" textDirection=\"HORIZONTAL\" spaceColumns=\"1134\" tabStop=\"8000\" tabStopVal=\"4000\" tabStopUnit=\"HWPUNIT\" outlineShapeIDRef=\"0\" memoShapeIDRef=\"0\" textVerticalWidthHead=\"0\" masterPageCnt=\"").append(s.masterPageIndex >= 0 ? 1 : 0).append("\">");
         sb.append("<hp:grid lineGrid=\"0\" charGrid=\"0\" wonggojiFormat=\"0\"/>");
         sb.append("<hp:startNum pageStartsOn=\"BOTH\" page=\"0\" pic=\"0\" tbl=\"0\" equation=\"0\"/>");
         sb.append("<hp:visibility hideFirstHeader=\"0\" hideFirstFooter=\"0\" hideFirstMasterPage=\"0\" border=\"SHOW_ALL\" fill=\"SHOW_ALL\" hideFirstPageNum=\"0\" hideFirstEmptyLine=\"0\" showLineNumber=\"0\"/>");
@@ -483,6 +500,9 @@ final class SectionXml {
               .append("\" textBorder=\"").append(both ? s.pageTextBorder : "PAPER").append("\" headerInside=\"0\" footerInside=\"0\" fillArea=\"").append(both ? s.pageFillArea : "PAPER").append("\">")
               .append("<hp:offset left=\"").append(o[0]).append("\" right=\"").append(o[1]).append("\" top=\"").append(o[2])
               .append("\" bottom=\"").append(o[3]).append("\"/></hp:pageBorderFill>");
+        }
+        if (s.masterPageIndex >= 0) {
+            sb.append("<hp:masterPage idRef=\"masterpage").append(s.masterPageIndex).append("\"/>");
         }
         sb.append("</hp:secPr>");
     }

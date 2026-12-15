@@ -178,7 +178,11 @@ public class ConvGraphics {
         XParagraphCursor paraCursor = UnoRuntime.queryInterface(XParagraphCursor.class, wContext.mTextCursor);
         XPropertySet paraProps = UnoRuntime.queryInterface(XPropertySet.class, paraCursor);
         ConvPara.setParagraphProperties(paraProps, paraShape, wContext.getDocInfo().compatibleDoc, ConvPara.PARA_SPACING);
+        insertShape(wContext, obj, step);
+    }
 
+    /** 문단 속성은 건드리지 않고 개체만 커서 위치에 넣는다 (바탕쪽 개체를 머리말에 넣을 때) */
+    static void insertShape(WriterContext wContext, Ctrl_GeneralShape obj, int step) throws HwpParseException {
         switch (obj.ctrlId) {
         case "cip$":
             insertPICTURE(wContext, (Ctrl_ShapePic) obj, step, -1, -1);

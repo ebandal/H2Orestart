@@ -26,6 +26,7 @@ import com.sun.star.beans.XPropertySet;
 import com.sun.star.container.XEnumeration;
 import com.sun.star.container.XEnumerationAccess;
 import com.sun.star.container.XNameAccess;
+import com.sun.star.container.XNamed;
 import com.sun.star.lang.XComponent;
 import com.sun.star.lang.XServiceInfo;
 import com.sun.star.style.BreakType;
@@ -1474,6 +1475,18 @@ public class LoToHwpx {
 
     /** 그림(TextGraphicObject) 또는 글상자(TextFrame). 다른 개체는 null */
     private WShape shape(Object obj) throws com.sun.star.uno.Exception {
+        WShape s = shape0(obj);
+        if (s != null) {
+            XNamed named = UnoRuntime.queryInterface(XNamed.class, obj);
+            s.masterPage = named != null && named.getName() != null && named.getName().startsWith(MASTER_PAGE_PREFIX);
+        }
+        return s;
+    }
+
+    /** 가져오기(ConvPage.insertMasterPages)가 바탕쪽 개체 이름에 붙이는 앞부분 */
+    private static final String MASTER_PAGE_PREFIX = "h2o-masterpage-";
+
+    private WShape shape0(Object obj) throws com.sun.star.uno.Exception {
         XServiceInfo si = UnoRuntime.queryInterface(XServiceInfo.class, obj);
         XPropertySet op = UnoRuntime.queryInterface(XPropertySet.class, obj);
         if (si == null || op == null) return null;
@@ -2223,6 +2236,25 @@ public class LoToHwpx {
         text(xt, hf.paragraphs, bodyWidthMm100);
         inCellText = savedCell;
         singleParaCell = savedSingle;
+
+        // 바탕쪽 개체는 머리말에서 빼서 바탕쪽에 쓴다 (양쪽/홀수쪽 것만. 짝수쪽 머리말에도 같은 개체가 들어 있다)
+        boolean masterFirst = section.masterPage.isEmpty() && !"EVEN".equals(type);
+        for (WParagraph p : hf.paragraphs) {
+            for (java.util.Iterator<WParagraph.WRun> it = p.runs.iterator(); it.hasNext();) {
+                WParagraph.WRun r = it.next();
+                if (r.shape == null || !r.shape.masterPage) continue;
+                it.remove();
+                if (masterFirst) {
+                    if (section.masterPage.isEmpty()) {
+                        WParagraph mp = new WParagraph();
+                        mp.paraPrId = p.paraPrId;
+                        mp.styleId = p.styleId;
+                        section.masterPage.add(mp);
+                    }
+                    section.masterPage.get(0).runs.add(r);
+                }
+            }
+        }
 
         // 표로 끝나는 머리말/꼬리말: LibreOffice 는 표 뒤에 빈 문단을 꼭 두지만, 가져오기는 표 문단의 끝으로 그 문단을
         // 만든다. 따로 쓰면 다시 읽을 때 "표 다음 첫 문단" 간격 보정이 붙어 머리말/꼬리말이 커지므로 쓰지 않는다

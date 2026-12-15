@@ -44,8 +44,17 @@ public final class HwpxPackage {
             boolean compressed = !("png".equals(b.ext) || "jpg".equals(b.ext) || "gif".equals(b.ext));
             zip.add(b.path(), b.data, compressed);
         }
+        int masterCount = 0;
+        for (WSection s : doc.sections) {
+            s.masterPageIndex = s.masterPage.isEmpty() ? -1 : masterCount++;
+        }
+        // 바탕쪽 파일은 그 구역 파일 바로 뒤에 둔다 (한글 2022 와 같다)
         for (int i = 0; i < doc.sections.size(); i++) {
-            deflated(zip, "Contents/section" + i + ".xml", SectionXml.build(doc, doc.sections.get(i)));
+            WSection s = doc.sections.get(i);
+            deflated(zip, "Contents/section" + i + ".xml", SectionXml.build(doc, s));
+            if (s.masterPageIndex >= 0) {
+                deflated(zip, "Contents/masterpage" + s.masterPageIndex + ".xml", SectionXml.masterPage(doc, s));
+            }
         }
         deflated(zip, "Preview/PrvText.txt", previewText(doc));
         deflated(zip, "settings.xml", Xml.DECL
@@ -105,6 +114,10 @@ public final class HwpxPackage {
         sb.append("<opf:manifest><opf:item id=\"header\" href=\"Contents/header.xml\" media-type=\"application/xml\"/>");
         for (int i = 0; i < doc.sections.size(); i++) {
             sb.append("<opf:item id=\"section").append(i).append("\" href=\"Contents/section").append(i).append(".xml\" media-type=\"application/xml\"/>");
+            int m = doc.sections.get(i).masterPageIndex;
+            if (m >= 0) {
+                sb.append("<opf:item id=\"masterpage").append(m).append("\" href=\"Contents/masterpage").append(m).append(".xml\" media-type=\"application/xml\"/>");
+            }
         }
         for (WDocument.BinItem b : doc.binItems) {
             sb.append("<opf:item id=\"").append(b.id).append("\" href=\"").append(b.path())
