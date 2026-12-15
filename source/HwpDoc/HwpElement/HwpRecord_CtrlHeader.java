@@ -25,6 +25,7 @@ import java.util.logging.Logger;
 
 import HwpDoc.Exception.HwpParseException;
 import HwpDoc.paragraph.Ctrl;
+import HwpDoc.paragraph.Ctrl_Compose;
 import HwpDoc.paragraph.Ctrl_AutoNumber;
 import HwpDoc.paragraph.Ctrl_Click;
 import HwpDoc.paragraph.Ctrl_ColumnDef;
@@ -134,6 +135,10 @@ public class HwpRecord_CtrlHeader extends HwpRecord {
 			offset += ctrl.getSize();
             ctrl.fullfilled = true;
 			break;
+		case "spct":	// 글자 겹침
+			ctrl = new Ctrl_Compose(ctrlId, size-(offset-off), buf, offset, version);
+			offset += ctrl.getSize();
+			break;
 		case "pngp":	// 쪽 번호 위치
 			ctrl = new Ctrl_PageNumPos(ctrlId, size-(offset-off), buf, offset, version);
 			offset += ctrl.getSize();
@@ -150,7 +155,6 @@ public class HwpRecord_CtrlHeader extends HwpRecord {
 		case "umf%":	// FIELD_FORMULA
 		case "mxdi":	// ???
 		case "mkob":	// ???
-		case "spct":	// ???
 		case "tmct":	// ???
 		case "tcgp":	// ???
 		case "tudt":	// ???

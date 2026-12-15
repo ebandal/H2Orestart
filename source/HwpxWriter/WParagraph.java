@@ -68,6 +68,8 @@ public class WParagraph {
         public String autoNumFormat = "DIGIT";
         /** 자동 번호 뒤 글자 */
         public String autoNumSuffix = "";
+        /** 글자 겹침 (hp:compose). 없으면 null. 값: 일련번호|circleType|charSz|composeType|composeText */
+        public String compose;
 
         public WRun(int charPrId, String text) {
             this.charPrId = charPrId;

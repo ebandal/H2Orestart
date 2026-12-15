@@ -1279,6 +1279,17 @@ public class LoToHwpx {
             String s = UnoRuntime.queryInterface(XTextRange.class, portion).getString();
             if (s.isEmpty()) continue;
             int cp = doc.addCharPr(charPr(ps));
+            String compose = compose(ps);
+            if (compose != null) {
+                // 가져오기가 글자 겹침을 보이려고 넣은 글자: 원래 글자 겹침으로 쓴다. 자간 보정으로 여러 구간으로 나뉘면 한 번만
+                WParagraph.WRun last = p.runs.isEmpty() ? null : p.runs.get(p.runs.size() - 1);
+                if (last == null || !compose.equals(last.compose)) {
+                    WParagraph.WRun r = new WParagraph.WRun(cp, "");
+                    r.compose = compose;
+                    p.runs.add(r);
+                }
+                continue;
+            }
 
             // 같은 글자 모양이 이어지면 run 을 합친다 (한글도 같은 모양은 한 run)
             if (!p.runs.isEmpty() && p.runs.get(p.runs.size() - 1).charPrId == cp && p.runs.get(p.runs.size() - 1).shape == null
@@ -2395,6 +2406,22 @@ public class LoToHwpx {
     /** 가져오기가 없는 한컴 글꼴 대신 쓰는 글꼴 (FontWidthCorrection.SUBST_FONT_NAME 과 그 영문 이름) */
     private static boolean isSubstFont(String face) {
         return "나눔고딕".equals(face) || "NanumGothic".equals(face);
+    }
+
+    /** 가져오기(ConvCompose)가 남긴 글자 겹침 원래 값. 없으면 null */
+    private static String compose(XPropertySet ps) {
+        try {
+            if (!ps.getPropertySetInfo().hasPropertyByName("TextUserDefinedAttributes")) return null;
+            com.sun.star.container.XNameContainer attrs = UnoRuntime.queryInterface(com.sun.star.container.XNameContainer.class,
+                    ps.getPropertyValue("TextUserDefinedAttributes"));
+            if (attrs == null || !attrs.hasByName(soffice.ConvCompose.COMPOSE_ATTR)) return null;
+            Object o = attrs.getByName(soffice.ConvCompose.COMPOSE_ATTR);
+            if (!(o instanceof com.sun.star.xml.AttributeData)) return null;
+            String v = ((com.sun.star.xml.AttributeData) o).Value;
+            return v.split("\\|", 5).length == 5 ? v : null;
+        } catch (com.sun.star.uno.Exception e) {
+            return null;
+        }
     }
 
     private boolean origFont(XPropertySet ps, WCharPr c, String propName) {

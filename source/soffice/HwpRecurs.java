@@ -38,6 +38,7 @@ import HwpDoc.HwpElement.HwpRecord_ParaShape;
 import HwpDoc.HwpElement.HwpRecord_Style;
 import HwpDoc.paragraph.Ctrl;
 import HwpDoc.paragraph.Ctrl_AutoNumber;
+import HwpDoc.paragraph.Ctrl_Compose;
 import HwpDoc.paragraph.Ctrl_Character;
 import HwpDoc.paragraph.Ctrl_ColumnDef;
 import HwpDoc.paragraph.Ctrl_Common;
@@ -309,6 +310,32 @@ public class HwpRecurs {
                     if (callback!=null) {
                         callback.tableFrame = oldFrame;	// 원래 TableFrame 속성으로 복원
                     }
+                }
+                break;
+            case "spct":    // 글자 겹침: Unicode 원 숫자 등으로, 없으면 테두리 두른 글자로 (ConvCompose)
+                {
+                    Ctrl_Compose compose = (Ctrl_Compose) ctrl;
+                    ConvCompose.Display disp = ConvCompose.display(compose);
+                    if (disp.text.isEmpty()) break;
+                    // 한글은 둘레 글자를 그 자리의 글자 모양으로 그린다 (글자 겹침의 첫 글자 모양은 기본값인 경우가 많다)
+                    int charShapeId = compose.runCharShapeId >= 0 ? compose.runCharShapeId
+                                    : compose.firstCharShapeId() >= 0 ? compose.firstCharShapeId() : oldCharShapeID;
+                    boolean inserted;
+                    if (callback==null || callback.onText(disp.text, charShapeId, 0, append)==false) {
+                        insertParaString(wContext, disp.text, para.lineSegs, para.paraStyleID, para.paraShapeID,
+                                         (short)charShapeId, append,
+                                         callback==null?false:callback.firstParaAfterTable, step);
+                        oldParaShapeID = para.paraShapeID;
+                        oldCharShapeID = (short) charShapeId;
+                        inserted = true;
+                    } else {
+                        // 표 셀 등은 콜백이 글자를 넣는다. 이 커서에 넣었을 때만 꾸민다 (캡션은 모아 두었다가 넣는다)
+                        inserted = textBeforeCursor(wContext).endsWith(disp.text);
+                    }
+                    if (inserted) {
+                        ConvCompose.decorate(wContext, compose, disp.text.length(), disp.border);
+                    }
+                    append = true;
                 }
                 break;
             case "onta":    // 자동 번호

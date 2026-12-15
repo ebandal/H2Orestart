@@ -131,6 +131,24 @@ final class SectionXml {
                 return;
             }
         }
+        if (r.compose != null) {
+            // 글자 겹침. 글자 모양은 첫 글자만 (한글: 나머지는 "지정 안 함" 4294967295)
+            String[] v = r.compose.split("\\|", 5);
+            if (v.length == 5) {
+                sb.append("<hp:compose circleType=\"").append(Xml.esc(v[1])).append("\" charSz=\"").append(Xml.esc(v[2]))
+                  .append("\" composeType=\"").append(Xml.esc(v[3])).append("\" charPrCnt=\"10\" composeText=\"")
+                  .append(Xml.esc(v[4])).append("\">");
+                sb.append("<hp:charPr prIDRef=\"").append(r.charPrId).append("\"/>");
+                for (int i = 1; i < 10; i++) {
+                    sb.append("<hp:charPr prIDRef=\"4294967295\"/>");
+                }
+                sb.append("</hp:compose>");
+            }
+            if (t.isEmpty()) {
+                sb.append("</hp:run>");
+                return;
+            }
+        }
         if (r.shape != null) {
             shape(sb, sec, r.shape);
             if (t.isEmpty()) {

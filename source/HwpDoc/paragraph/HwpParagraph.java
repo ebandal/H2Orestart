@@ -298,6 +298,10 @@ public class HwpParagraph {
             ctrl.runCharShapeId = charShapeId;
             break;
         case "hp:compose":
+            ctrl = new Ctrl_Compose("spct", node, version);
+            p.add(ctrl);
+            ctrl.runCharShapeId = charShapeId;
+            break;
         case "hp:dutmal":
         case "hp:btn":
         case "hp:radioBtn":

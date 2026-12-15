@@ -79,6 +79,9 @@ public class CharShape {
                                 	  	if (p instanceof Ctrl_Character) {
                                 	  		((Ctrl_Character)p).charShapeId = shape.charShapeID;
                                 	  	}
+                                	  	if (p instanceof Ctrl_Compose) {
+                                	  		p.runCharShapeId = shape.charShapeID;
+                                	  	}
                                   	});
                 } else if (shape.start > 0) {
                     Optional<ParaText> paraTextOp = 
@@ -114,6 +117,9 @@ public class CharShape {
                                 	  	    if (pos < 0 || pos >= shape.start) {
                                 	  	        ((Ctrl_Character)p).charShapeId = shape.charShapeID;
                                 	  	    }
+                                	  	}
+                                	  	if (p instanceof Ctrl_Compose && ((Ctrl_Compose)p).startIdx >= shape.start) {
+                                	  	    p.runCharShapeId = shape.charShapeID;      // 글자 겹침: 그 위치의 글자 모양
                                 	  	}
                                   	});
                 }
