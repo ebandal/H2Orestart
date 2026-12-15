@@ -109,6 +109,13 @@ final class SectionXml {
         sb.append("</hp:tbl>");
     }
 
+    /** 덧말 글자 요소. 앞뒤 빈칸이 있으면 xml:space="preserve" (한글과 같게) */
+    private static String spaced(String tag, String s) {
+        if (s == null) s = "";
+        boolean keep = !s.isEmpty() && (s.charAt(0) == ' ' || s.charAt(s.length() - 1) == ' ');
+        return "<" + tag + (keep ? " xml:space=\"preserve\">" : ">") + Xml.esc(s) + "</" + tag + ">";
+    }
+
     /** 텍스트를 hp:t 로 쓰고 탭/줄바꿈/묶음 빈칸/하이픈은 hp:t 안의 hp:tab, hp:lineBreak, hp:nbSpace, hp:hyphen 으로 쓴다 */
     private static void run(StringBuilder sb, WSection sec, WParagraph.WRun r) {
         sb.append("<hp:run charPrIDRef=\"").append(r.charPrId).append("\">");
@@ -144,6 +151,19 @@ final class SectionXml {
                 }
                 sb.append("</hp:compose>");
             }
+            if (t.isEmpty()) {
+                sb.append("</hp:run>");
+                return;
+            }
+        }
+        if (r.dutmalMain != null) {
+            String[] v = (r.dutmalAttrs == null ? "" : r.dutmalAttrs).split("\\|", -1);
+            if (v.length != 5) v = new String[] { "TOP", "0", "0", "0", "CENTER" };
+            sb.append("<hp:dutmal posType=\"").append(Xml.esc(v[0])).append("\" szRatio=\"").append(Xml.esc(v[1]))
+              .append("\" option=\"").append(Xml.esc(v[2])).append("\" styleIDRef=\"").append(Xml.esc(v[3]))
+              .append("\" align=\"").append(Xml.esc(v[4])).append("\">");
+            sb.append(spaced("hp:mainText", r.dutmalMain)).append(spaced("hp:subText", r.dutmalSub));
+            sb.append("</hp:dutmal>");
             if (t.isEmpty()) {
                 sb.append("</hp:run>");
                 return;

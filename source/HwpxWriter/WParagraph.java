@@ -70,6 +70,14 @@ public class WParagraph {
         public String autoNumSuffix = "";
         /** 글자 겹침 (hp:compose). 없으면 null. 값: 일련번호|circleType|charSz|composeType|composeText */
         public String compose;
+        /** 덧말 (hp:dutmal) 본말. 없으면 null */
+        public String dutmalMain;
+        /** 덧말 */
+        public String dutmalSub;
+        /** 덧말 속성: posType|szRatio|option|styleIDRef|align */
+        public String dutmalAttrs;
+        /** 이어진 구간을 한 덧말로 합치는 열쇠 (가져오기 일련번호 등) */
+        public String dutmalKey;
 
         public WRun(int charPrId, String text) {
             this.charPrId = charPrId;

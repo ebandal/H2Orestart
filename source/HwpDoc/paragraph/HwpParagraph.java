@@ -303,6 +303,10 @@ public class HwpParagraph {
             ctrl.runCharShapeId = charShapeId;
             break;
         case "hp:dutmal":
+            ctrl = new Ctrl_Dutmal("tudt", node, version);
+            p.add(ctrl);
+            ctrl.runCharShapeId = charShapeId;
+            break;
         case "hp:btn":
         case "hp:radioBtn":
         case "hp:checkBtn":

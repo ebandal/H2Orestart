@@ -1242,10 +1242,24 @@ public class LoToHwpx {
 
         XEnumerationAccess ea = UnoRuntime.queryInterface(XEnumerationAccess.class, paraObj);
         XEnumeration en = ea.createEnumeration();
+        String rubyText = null;         // 지금 윗주 안이면 윗주 글자 (윗주 시작 구간에만 있다)
+        String rubyAttrs = null;        // 윗주 정렬/위치로 만든 덧말 속성
+        int rubySeq = 0;
         while (en.hasMoreElements()) {
             Object portion = en.nextElement();
             XPropertySet ps = UnoRuntime.queryInterface(XPropertySet.class, portion);
             String type = AnyConverter.toString(ps.getPropertyValue("TextPortionType"));
+            if ("Ruby".equals(type)) {
+                // 윗주 시작(윗주 글자 있음)/끝(없음) 구간
+                rubyText = rubyText(ps);
+                if (rubyText != null) {
+                    rubySeq++;
+                    short adjust = (short) numberProp(ps, "RubyAdjust", 1);
+                    boolean below = numberProp(ps, "RubyPosition", 0) == 1;
+                    rubyAttrs = (below ? "BOTTOM" : "TOP") + "|0|0|0|" + soffice.ConvDutmal.alignOf(adjust);
+                }
+                continue;
+            }
             if ("Footnote".equals(type)) {
                 Object fo = ps.getPropertyValue("Footnote");
                 WNote n = note(fo);
@@ -1279,6 +1293,24 @@ public class LoToHwpx {
             String s = UnoRuntime.queryInterface(XTextRange.class, portion).getString();
             if (s.isEmpty()) continue;
             int cp = doc.addCharPr(charPr(ps));
+            if (rubyText != null) {
+                // 윗주 → 덧말. 가져오기가 남긴 원래 값이 있으면 그것으로, 없으면 윗주 정렬/위치로
+                String attr = userAttr(ps, soffice.ConvDutmal.DUTMAL_ATTR);
+                String[] v = attr == null ? null : attr.split("\\|", -1);
+                String key = rubySeq + "\u0001" + rubyText;
+                WParagraph.WRun last = p.runs.isEmpty() ? null : p.runs.get(p.runs.size() - 1);
+                if (last != null && key.equals(last.dutmalKey) && last.text.isEmpty()) {
+                    last.dutmalMain += s;       // 자간 보정 등으로 나뉜 구간
+                } else {
+                    WParagraph.WRun r = new WParagraph.WRun(cp, "");
+                    r.dutmalMain = s;
+                    r.dutmalSub = rubyText;
+                    r.dutmalKey = key;
+                    r.dutmalAttrs = v != null && v.length == 6 ? v[1] + "|" + v[2] + "|" + v[3] + "|" + v[4] + "|" + v[5] : rubyAttrs;
+                    p.runs.add(r);
+                }
+                continue;
+            }
             String compose = compose(ps);
             if (compose != null) {
                 // 가져오기가 글자 겹침을 보이려고 넣은 글자: 원래 글자 겹침으로 쓴다. 자간 보정으로 여러 구간으로 나뉘면 한 번만
@@ -2406,6 +2438,46 @@ public class LoToHwpx {
     /** 가져오기가 없는 한컴 글꼴 대신 쓰는 글꼴 (FontWidthCorrection.SUBST_FONT_NAME 과 그 영문 이름) */
     private static boolean isSubstFont(String face) {
         return "나눔고딕".equals(face) || "NanumGothic".equals(face);
+    }
+
+    /** 정수(short/int/enum) 속성 값. 없거나 읽지 못하면 def */
+    private static int numberProp(XPropertySet ps, String name, int def) {
+        try {
+            if (!ps.getPropertySetInfo().hasPropertyByName(name)) return def;
+            Object v = ps.getPropertyValue(name);
+            if (v instanceof com.sun.star.uno.Any) v = ((com.sun.star.uno.Any) v).getObject();
+            if (v instanceof Number) return ((Number) v).intValue();
+            if (v instanceof com.sun.star.uno.Enum) return ((com.sun.star.uno.Enum) v).getValue();
+            return def;
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    /** 글자의 윗주. 없으면 null */
+    private static String rubyText(XPropertySet ps) {
+        try {
+            if (!ps.getPropertySetInfo().hasPropertyByName("RubyText")) return null;
+            Object v = ps.getPropertyValue("RubyText");
+            if (!(v instanceof String) || ((String) v).isEmpty()) return null;     // 윗주 없음: void
+            return (String) v;
+        } catch (com.sun.star.uno.Exception e) {
+            return null;
+        }
+    }
+
+    /** 글자 사용자 정의 속성 값. 없으면 null */
+    private static String userAttr(XPropertySet ps, String name) {
+        try {
+            if (!ps.getPropertySetInfo().hasPropertyByName("TextUserDefinedAttributes")) return null;
+            com.sun.star.container.XNameContainer attrs = UnoRuntime.queryInterface(com.sun.star.container.XNameContainer.class,
+                    ps.getPropertyValue("TextUserDefinedAttributes"));
+            if (attrs == null || !attrs.hasByName(name)) return null;
+            Object o = attrs.getByName(name);
+            return o instanceof com.sun.star.xml.AttributeData ? ((com.sun.star.xml.AttributeData) o).Value : null;
+        } catch (com.sun.star.uno.Exception e) {
+            return null;
+        }
     }
 
     /** 가져오기(ConvCompose)가 남긴 글자 겹침 원래 값. 없으면 null */

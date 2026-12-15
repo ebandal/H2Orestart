@@ -39,6 +39,7 @@ import HwpDoc.HwpElement.HwpRecord_Style;
 import HwpDoc.paragraph.Ctrl;
 import HwpDoc.paragraph.Ctrl_AutoNumber;
 import HwpDoc.paragraph.Ctrl_Compose;
+import HwpDoc.paragraph.Ctrl_Dutmal;
 import HwpDoc.paragraph.Ctrl_Character;
 import HwpDoc.paragraph.Ctrl_ColumnDef;
 import HwpDoc.paragraph.Ctrl_Common;
@@ -334,6 +335,29 @@ public class HwpRecurs {
                     }
                     if (inserted) {
                         ConvCompose.decorate(wContext, compose, disp.text.length(), disp.border);
+                    }
+                    append = true;
+                }
+                break;
+            case "tudt":    // 덧말: 본말에 윗주를 단다 (ConvDutmal)
+                {
+                    Ctrl_Dutmal dutmal = (Ctrl_Dutmal) ctrl;
+                    String main = dutmal.mainText == null ? "" : dutmal.mainText;
+                    if (main.isEmpty()) break;
+                    int charShapeId = dutmal.runCharShapeId >= 0 ? dutmal.runCharShapeId : oldCharShapeID;
+                    boolean inserted;
+                    if (callback==null || callback.onText(main, charShapeId, 0, append)==false) {
+                        insertParaString(wContext, main, para.lineSegs, para.paraStyleID, para.paraShapeID,
+                                         (short)charShapeId, append,
+                                         callback==null?false:callback.firstParaAfterTable, step);
+                        oldParaShapeID = para.paraShapeID;
+                        oldCharShapeID = (short) charShapeId;
+                        inserted = true;
+                    } else {
+                        inserted = textBeforeCursor(wContext).endsWith(main);
+                    }
+                    if (inserted) {
+                        ConvDutmal.apply(wContext, dutmal, main.length());
                     }
                     append = true;
                 }

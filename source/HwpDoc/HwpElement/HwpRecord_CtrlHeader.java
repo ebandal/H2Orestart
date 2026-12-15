@@ -26,6 +26,7 @@ import java.util.logging.Logger;
 import HwpDoc.Exception.HwpParseException;
 import HwpDoc.paragraph.Ctrl;
 import HwpDoc.paragraph.Ctrl_Compose;
+import HwpDoc.paragraph.Ctrl_Dutmal;
 import HwpDoc.paragraph.Ctrl_AutoNumber;
 import HwpDoc.paragraph.Ctrl_Click;
 import HwpDoc.paragraph.Ctrl_ColumnDef;
@@ -135,6 +136,10 @@ public class HwpRecord_CtrlHeader extends HwpRecord {
 			offset += ctrl.getSize();
             ctrl.fullfilled = true;
 			break;
+		case "tudt":	// 덧말
+			ctrl = new Ctrl_Dutmal(ctrlId, size-(offset-off), buf, offset, version);
+			offset += ctrl.getSize();
+			break;
 		case "spct":	// 글자 겹침
 			ctrl = new Ctrl_Compose(ctrlId, size-(offset-off), buf, offset, version);
 			offset += ctrl.getSize();
@@ -157,7 +162,6 @@ public class HwpRecord_CtrlHeader extends HwpRecord {
 		case "mkob":	// ???
 		case "tmct":	// ???
 		case "tcgp":	// ???
-		case "tudt":	// ???
 		default:
 			{
 				int tmpSize = size-(offset-off);

@@ -43,6 +43,7 @@ import HwpDoc.HwpElement.HwpRecord_ParaRangeTag;
 import HwpDoc.HwpElement.HwpRecord_ParaText;
 import HwpDoc.HwpElement.HwpTag;
 import HwpDoc.paragraph.Ctrl_Compose;
+import HwpDoc.paragraph.Ctrl_Dutmal;
 import HwpDoc.paragraph.CapParagraph;
 import HwpDoc.paragraph.CellParagraph;
 import HwpDoc.paragraph.CharShape;
@@ -290,7 +291,7 @@ public class HwpSection {
                                                            .findFirst();
                         if (ctrlOrigOp.isPresent()) {
                             int linkedListIdx = currPara.p.indexOf(ctrlOrigOp.get());
-                            if (ctrl instanceof Ctrl_Compose) {
+                            if (ctrl instanceof Ctrl_Compose || ctrl instanceof Ctrl_Dutmal) {
                                 ctrl.runCharShapeId = ctrlOrigOp.get().runCharShapeId;   // 문단 글자 모양에서 정한 값
                             }
                             currPara.p.set(linkedListIdx, ctrl);

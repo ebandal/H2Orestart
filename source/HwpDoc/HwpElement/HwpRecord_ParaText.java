@@ -33,6 +33,7 @@ import java.util.regex.Pattern;
 import HwpDoc.Exception.HwpParseException;
 import HwpDoc.paragraph.Ctrl;
 import HwpDoc.paragraph.Ctrl_Compose;
+import HwpDoc.paragraph.Ctrl_Dutmal;
 import HwpDoc.paragraph.Ctrl_AutoNumber;
 import HwpDoc.paragraph.Ctrl_Character;
 import HwpDoc.paragraph.Ctrl_Character.CtrlCharType;
@@ -177,6 +178,10 @@ public class HwpRecord_ParaText extends HwpRecord {
                         Ctrl_Compose compose = new Ctrl_Compose(info);
                         compose.startIdx = m.start();
                         paras.add(compose);
+                    } else if ("tudt".equals(info)) {   // 덧말
+                        Ctrl_Dutmal dutmal = new Ctrl_Dutmal(info);
+                        dutmal.startIdx = m.start();
+                        paras.add(dutmal);
                     }
                     break;
                 case 0x0b:  // 그리기 개체/표

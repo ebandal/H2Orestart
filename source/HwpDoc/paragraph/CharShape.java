@@ -79,7 +79,7 @@ public class CharShape {
                                 	  	if (p instanceof Ctrl_Character) {
                                 	  		((Ctrl_Character)p).charShapeId = shape.charShapeID;
                                 	  	}
-                                	  	if (p instanceof Ctrl_Compose) {
+                                	  	if (p instanceof Ctrl_Compose || p instanceof Ctrl_Dutmal) {
                                 	  		p.runCharShapeId = shape.charShapeID;
                                 	  	}
                                   	});
@@ -120,6 +120,9 @@ public class CharShape {
                                 	  	}
                                 	  	if (p instanceof Ctrl_Compose && ((Ctrl_Compose)p).startIdx >= shape.start) {
                                 	  	    p.runCharShapeId = shape.charShapeID;      // 글자 겹침: 그 위치의 글자 모양
+                                	  	}
+                                	  	if (p instanceof Ctrl_Dutmal && ((Ctrl_Dutmal)p).startIdx >= shape.start) {
+                                	  	    p.runCharShapeId = shape.charShapeID;      // 덧말: 그 위치의 글자 모양
                                 	  	}
                                   	});
                 }
