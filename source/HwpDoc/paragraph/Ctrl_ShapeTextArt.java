@@ -162,16 +162,19 @@ public class Ctrl_ShapeTextArt extends Ctrl_GeneralShape {
                 outline = new Point[cnt];
                 
                 NodeList childNodeList = child.getChildNodes();
+                int k = 0;      // 점 번호 (자식에 공백 글자 노드가 섞일 수 있다)
                 for (int j=0; j<childNodeList.getLength(); j++) {
                     Node grandChild = childNodeList.item(j);
                     switch(grandChild.getNodeName()) {
                     case "hp:pt":
-                        outline[j] = new Point();
+                        if (k >= outline.length) break;
+                        outline[k] = new Point();
                         NamedNodeMap grandAttrs = grandChild.getAttributes();
                         numStr = grandAttrs.getNamedItem("x").getNodeValue();
-                        outline[j].x = Integer.parseInt(numStr);
+                        outline[k].x = Integer.parseInt(numStr);
                         numStr = grandAttrs.getNamedItem("y").getNodeValue();
-                        outline[j].y = Integer.parseInt(numStr);
+                        outline[k].y = Integer.parseInt(numStr);
+                        k++;
                         break;
                     default:
                         if (log.isLoggable(Level.FINE)) {
@@ -193,17 +196,82 @@ public class Ctrl_ShapeTextArt extends Ctrl_GeneralShape {
         }
     }
 	
+    /** HWP 글맵시 모양 번호 순서 (한글 2018 이 HWPX 의 textShape 이름을 HWP 로 저장한 값으로 확인) */
+    static final String[] TEXT_SHAPES = {
+        "PARALLELOGRAM", "INVERTED_PARALLELOGRAM", "INVERTED_UPWARD_CASCADE", "INVERTED_DOWNWARD_CASCADE",
+        "UPWARD_CASCADE", "DOWNWARD_CASCADE", "REDUCE_RIGHT", "REDUCE_LEFT", "ISOSCELES_TRAPEZOID",
+        "INVERTED_ISOSCELES_TRAPEZOID", "TOP_RIBBON_RECTANGLE", "BOTTOM_RIBBON_RECTANGLE", "CHEVRON_DOWN", "CHEVRON",
+        "BOW_TIE", "HEXAGON", "WAVE1", "WAVE2", "WAVE3", "WAVE4", "LEFT_TILT_CYLINDER", "RIGHT_TILT_CYLINDER",
+        "BOTTOM_WIDE_CYLINDER", "TOP_WIDE_CYLINDER", "THIN_CURVE_UP1", "THIN_CURVE_UP2", "THIN_CURVE_DOWN1",
+        "THIN_CURVE_DOWN2", "INVERSED_FINGERNAIL", "FINGERNAIL", "GINKO_LEAF1", "GINKO_LEAF2", "INFLATE_RIGHT",
+        "INFLATE_LEFT", "INFLATE_UP_CONVEX", "INFLATE_BOTTOM_CONVEX", "DEFLATE_TOP", "DEFLATE_BOTTOM", "DEFLATE",
+        "INFLATE", "INFLATE_TOP", "INFLATE_BOTTOM", "RECTANGLE", "LEFT_CYLINDER", "CYLINDER", "RIGHT_CYLINDER",
+        "CIRCLE", "CURVE_DOWN", "ARCH_UP", "ARCH_DOWN", "SINGLE_LINE_CIRCLE1", "SINGLE_LINE_CIRCLE2",
+        "TRIPLE_LINE_CIRCLE1", "TRIPLE_LINE_CIRCLE2", "DOUBLE_LINE_CIRCLE" };
+    static final String[] ALIGNS = { "LEFT", "RIGHT", "CENTER", "FULL", "TABLE" };
+
+    /**
+     * HWPTAG_SHAPE_COMPONENT_TEXTART (공개 문서에 없음. 한글 2018 이 저장한 HWP 를 HWPX 와 견주어 확인):
+     * 기준 좌표 pt0~pt3 (INT32 x,y × 4), 글자 / 글꼴 이름 / 글꼴 스타일 (각각 WORD 길이 + WCHAR[]),
+     * 글꼴 형식 (UINT32, 1=TTF 2=HTF), 모양 (UINT32, TEXT_SHAPES 순서), 줄 간격, 글자 간격, 정렬 (UINT32, ALIGNS 순서),
+     * 그림자 종류, X, Y, 색 (UINT32 × 4), 외곽선 점 개수 (UINT32) + 점 (INT32 x,y × 개수).
+     * 읽지 못하면 글자를 비워 둔다 (변환은 대체 상자를 그린다)
+     */
 	public static int parseElement(Ctrl_ShapeTextArt obj, int size, byte[] buf, int off, int version) throws HwpParseException {
-        int offset = off;
-        
-        // [HWP ambiguous] following 120bytes are unknown.
-        // Document doesn't mention about this at all.
-        
-        if (offset-off-size!=0) {
-            log.severe("[CtrlId]=" + obj.ctrlId + ", size=" + size + ", but currentSize=" + (offset-off));
+        try {
+            java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(buf, off, size).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            Point[] pts = new Point[4];
+            for (int i = 0; i < 4; i++) {
+                pts[i] = new Point();
+                pts[i].x = bb.getInt();
+                pts[i].y = bb.getInt();
+            }
+            String text = hwpString(bb);
+            String fontName = hwpString(bb);
+            String fontStyle = hwpString(bb);
+            int fontType = bb.getInt();
+            int shape = bb.getInt();
+            int lineSpacing = bb.getInt();
+            int charSpacing = bb.getInt();
+            int align = bb.getInt();
+            Point[] outline = null;
+            if (bb.remaining() >= 20) {
+                bb.position(bb.position() + 16);       // 그림자 (쓰지 않는다)
+                int cnt = bb.getInt();
+                if (cnt >= 0 && cnt <= bb.remaining() / 8) {
+                    outline = new Point[cnt];
+                    for (int i = 0; i < cnt; i++) {
+                        outline[i] = new Point();
+                        outline[i].x = bb.getInt();
+                        outline[i].y = bb.getInt();
+                    }
+                }
+            }
+            obj.pt0 = pts[0]; obj.pt1 = pts[1]; obj.pt2 = pts[2]; obj.pt3 = pts[3];
+            obj.text = text;
+            obj.fontName = fontName;
+            obj.fontStyle = fontStyle;
+            obj.fontType = fontType == 2 ? "HTF" : "TTF";
+            obj.textShape = shape >= 0 && shape < TEXT_SHAPES.length ? TEXT_SHAPES[shape] : TEXT_SHAPES[0];
+            obj.lineSpacing = (short) lineSpacing;
+            obj.spacing = (short) charSpacing;
+            obj.align = align >= 0 && align < ALIGNS.length ? ALIGNS[align] : ALIGNS[0];
+            obj.outline = outline;
+        } catch (java.nio.BufferUnderflowException | IllegalArgumentException e) {
+            log.warning("TextArt record is shorter than expected. size=" + size);
+            obj.text = null;
         }
-        
         return size;
+    }
+
+    /** WORD 길이 + WCHAR[] */
+    private static String hwpString(java.nio.ByteBuffer bb) {
+        int len = bb.getShort() & 0xFFFF;
+        char[] cs = new char[len];
+        for (int i = 0; i < len; i++) {
+            cs[i] = bb.getChar();
+        }
+        return new String(cs);
     }
     
     public static int parseCtrl(Ctrl_ShapeTextArt shape,  int size, byte[] buf, int off, int version) throws HwpParseException {
