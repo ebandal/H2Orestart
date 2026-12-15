@@ -2710,6 +2710,50 @@ public class LoToHwpx {
     }
 
     /** 쪽 스타일로 지금 구역의 용지 크기/여백, 머리말/꼬리말을 정한다 */
+    /**
+     * 쪽 테두리/배경 (가져오기 ConvPage.setPageBorderFill 의 역). LibreOffice 테두리는 여백 경계에 있으므로 종이 끝에서의
+     * 간격(textBorder="CONTENT": 한글은 이름과 반대로 그린다) = LO 여백, 한글 여백 = LO 여백 + 테두리 간격 + 선 굵기
+     */
+    private void pageBorderFill(XPropertySet ps) throws com.sun.star.uno.Exception {
+        section.pageBorderFillId = 1;
+        section.pageBorderOffset = new int[] { 1417, 1417, 1417, 1417 };
+        section.pageFillArea = "PAPER";
+        section.pageTextBorder = "PAPER";
+        HwpxWriter.WBorderFill bf = borderFill(ps, "BackColor", "BackTransparent");
+        cellBackGraphic(ps, bf);
+        boolean anyBorder = false;
+        for (String t : bf.type) {
+            if (!"NONE".equals(t)) anyBorder = true;
+        }
+        if (!anyBorder && bf.fillColor == null && bf.imgBinItemId == null) return;
+        if (bf.fillColor != null && bf.imgBinItemId == null && bf.fillColor == 0xFFFFFF && !anyBorder) return;   // 흰 배경 = 없음
+        section.pageBorderFillId = doc.addBorderFill(bf);
+        if (ps.getPropertySetInfo().hasPropertyByName("BackgroundFullSize")) {
+            section.pageFillArea = AnyConverter.toBoolean(ps.getPropertyValue("BackgroundFullSize")) ? "PAPER" : "PAGE";
+        }
+        if (!anyBorder) return;
+        section.pageTextBorder = "CONTENT";
+        String[] sides = { "Left", "Right", "Top", "Bottom" };
+        int[] extra = new int[4];
+        for (int i = 0; i < 4; i++) {
+            int margin = AnyConverter.toInt(ps.getPropertyValue(sides[i] + "Margin"));
+            int dist = AnyConverter.toInt(ps.getPropertyValue(sides[i] + "BorderDistance"));
+            int lw = 0;
+            Object o = ps.getPropertyValue(sides[i] + "Border");
+            if (o instanceof com.sun.star.table.BorderLine2) {
+                com.sun.star.table.BorderLine2 b = (com.sun.star.table.BorderLine2) o;
+                lw = b.OuterLineWidth + b.InnerLineWidth + b.LineDistance;
+            }
+            section.pageBorderOffset[i] = hwp(margin);
+            extra[i] = dist + lw;
+        }
+        section.marginLeft = hwp(AnyConverter.toInt(ps.getPropertyValue("LeftMargin")) + extra[0]);
+        section.marginRight = hwp(AnyConverter.toInt(ps.getPropertyValue("RightMargin")) + extra[1]);
+        section.marginTop = hwp(AnyConverter.toInt(ps.getPropertyValue("TopMargin")) + extra[2]);
+        section.marginBottom = hwp(AnyConverter.toInt(ps.getPropertyValue("BottomMargin")) + extra[3]);
+        bodyWidthMm100 -= extra[0] + extra[1];
+    }
+
     private void page(String pageStyle) {
         try {
             XStyleFamiliesSupplier sfs = UnoRuntime.queryInterface(XStyleFamiliesSupplier.class, textDoc);
@@ -2730,6 +2774,7 @@ public class LoToHwpx {
             section.marginTop = hwp(AnyConverter.toInt(ps.getPropertyValue("TopMargin")));
             section.marginBottom = hwp(AnyConverter.toInt(ps.getPropertyValue("BottomMargin")));
             bodyWidthMm100 = w - AnyConverter.toInt(ps.getPropertyValue("LeftMargin")) - AnyConverter.toInt(ps.getPropertyValue("RightMargin"));
+            pageBorderFill(ps);
             // 한글 머리말 여백 = LO 머리말 높이 + 머리말과 본문 간격 (가져오기의 역). 머리말이 없으면 0
             if (AnyConverter.toBoolean(ps.getPropertyValue("HeaderIsOn"))) {
                 section.marginHeader = hwp(AnyConverter.toInt(ps.getPropertyValue("HeaderHeight"))

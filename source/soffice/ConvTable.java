@@ -1922,7 +1922,7 @@ public class ConvTable {
         }
     }
 
-    private static void setBackGraphic(WriterContext wContext, XPropertySet xStyleProps, String binDataID,
+    static void setBackGraphic(WriterContext wContext, XPropertySet xStyleProps, String binDataID,
             HwpRecord_BorderFill.ImageFillType mode) throws Exception, HwpParseException {
         // image ByteArray로 그림 그리기
         Object graphicProviderObject = wContext.mMCF.createInstanceWithContext("com.sun.star.graphic.GraphicProvider", wContext.mContext);

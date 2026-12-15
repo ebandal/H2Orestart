@@ -477,8 +477,12 @@ final class SectionXml {
           .append("<hp:noteSpacing betweenNotes=\"0\" belowLine=\"567\" aboveLine=\"850\"/>")
           .append("<hp:numbering type=\"ON_SECTION\" newNum=\"1\"/><hp:placement place=\"END_OF_DOCUMENT\" beneathText=\"0\"/></hp:endNotePr>");
         for (String type : new String[] { "BOTH", "EVEN", "ODD" }) {
-            sb.append("<hp:pageBorderFill type=\"").append(type).append("\" borderFillIDRef=\"1\" textBorder=\"PAPER\" headerInside=\"0\" footerInside=\"0\" fillArea=\"PAGE\">")
-              .append("<hp:offset left=\"1417\" right=\"1417\" top=\"1417\" bottom=\"1417\"/></hp:pageBorderFill>");
+            boolean both = "BOTH".equals(type);
+            int[] o = both ? s.pageBorderOffset : new int[] { 1417, 1417, 1417, 1417 };
+            sb.append("<hp:pageBorderFill type=\"").append(type).append("\" borderFillIDRef=\"").append(both ? s.pageBorderFillId : 1)
+              .append("\" textBorder=\"").append(both ? s.pageTextBorder : "PAPER").append("\" headerInside=\"0\" footerInside=\"0\" fillArea=\"").append(both ? s.pageFillArea : "PAPER").append("\">")
+              .append("<hp:offset left=\"").append(o[0]).append("\" right=\"").append(o[1]).append("\" top=\"").append(o[2])
+              .append("\" bottom=\"").append(o[3]).append("\"/></hp:pageBorderFill>");
         }
         sb.append("</hp:secPr>");
     }

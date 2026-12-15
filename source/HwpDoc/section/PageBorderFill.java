@@ -33,6 +33,7 @@ import HwpDoc.Exception.NotImplementedException;
 public class PageBorderFill {
     private static final Logger log = Logger.getLogger(PageBorderFill.class.getName());
 
+    public String			type = "BOTH";		// 적용 쪽: BOTH, EVEN, ODD
     public boolean			textBorder;			// 쪽 테두리 위치기준(true:종이기준, false:본문기준)
 	public boolean			headerInside;		// 머리말 포함
 	public boolean			footerInside;		// 꼬리말 포함
@@ -48,13 +49,8 @@ public class PageBorderFill {
 	public PageBorderFill(Node node) throws NotImplementedException {
         NamedNodeMap attributes = node.getAttributes();
         
-        switch(attributes.getNamedItem("type").getNodeValue()) {
-        case "BOTH":
-            break;
-        case "EVEN":
-            break;
-        case "ODD":
-            break;
+        if (attributes.getNamedItem("type") != null) {
+            type = attributes.getNamedItem("type").getNodeValue();
         }
 
         String numStr = attributes.getNamedItem("borderFillIDRef").getNodeValue();

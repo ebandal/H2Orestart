@@ -590,7 +590,10 @@ public class HwpSection {
                         Ctrl_SectionDef secCtrl = (Ctrl_SectionDef) ctrl;
                         if (secCtrl.borderFills == null)
                             secCtrl.borderFills = new ArrayList<PageBorderFill>();
-                        secCtrl.borderFills.add(PageBorderFill.parse(level, size, buf, offset, version));
+                        PageBorderFill pbf = PageBorderFill.parse(level, size, buf, offset, version);
+                        int k = secCtrl.borderFills.size();     // 양쪽, 짝수쪽, 홀수쪽 순서
+                        pbf.type = k == 0 ? "BOTH" : k == 1 ? "EVEN" : "ODD";
+                        secCtrl.borderFills.add(pbf);
                     }
                     offset += size;
                     break;

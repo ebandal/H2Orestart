@@ -64,10 +64,14 @@ import com.sun.star.text.XTextCursor;
 import com.sun.star.text.XParagraphCursor;
 import com.sun.star.text.XTextDocument;
 import com.sun.star.text.XTextField;
+import com.sun.star.table.BorderLine2;
+import com.sun.star.uno.AnyConverter;
 import com.sun.star.uno.Exception;
 import com.sun.star.uno.UnoRuntime;
 
 import HwpDoc.Exception.HwpParseException;
+import HwpDoc.HwpElement.HwpRecordTypes;
+import HwpDoc.HwpElement.HwpRecord_BorderFill;
 import HwpDoc.HwpElement.HwpRecord_CharShape;
 import HwpDoc.HwpElement.HwpRecord_FaceName;
 import HwpDoc.HwpElement.HwpRecord_ParaShape;
@@ -79,6 +83,7 @@ import HwpDoc.paragraph.Ctrl_SectionDef;
 import HwpDoc.paragraph.Ctrl_ShapePic;
 import HwpDoc.paragraph.HwpParagraph;
 import HwpDoc.section.Page;
+import HwpDoc.section.PageBorderFill;
 
 public class ConvPage {
     private static final Logger log = Logger.getLogger(ConvPage.class.getName());
@@ -434,6 +439,9 @@ public class ConvPage {
                 xStyleProps.setPropertyValue("FooterIsOn", false);
             }
 
+            // 쪽 테두리/배경. 바탕쪽 그림이 있으면 그것이 배경 그림이 된다 (아래)
+            setPageBorderFill(wContext, xStyleProps, secd);
+
             // BackColor,BackTransparent,
             if (secd.paras!=null) {
                 Optional<Ctrl_ShapePic> picOp = secd.paras.stream()
@@ -456,6 +464,87 @@ public class ConvPage {
         pageMap.put(customIndex, secd);
         customIndex++;
         return styleName;
+    }
+
+    /**
+     * 쪽 테두리/배경 (양쪽에 적용하는 것만). 배경은 쪽 스타일 배경 그림/색으로, 테두리는 쪽 스타일 테두리로 둔다.
+     * LibreOffice 는 테두리를 여백 경계에 그리고 본문을 테두리 간격만큼 안으로 들이므로, 한글 테두리 위치를 여백으로,
+     * 원래 여백과의 차이를 테두리 간격으로 해서 본문 위치는 그대로 둔다.
+     * 테두리 위치 기준은 이름과 반대로 그려진다 (한글 2018 로 확인): HWPX textBorder="PAPER"(HWP 속성 bit0=1) 는 본문
+     * 경계에서 바깥으로 간격만큼, "CONTENT"(bit0=0) 는 종이 끝에서 안으로 간격만큼. LibreOffice 머리말/꼬리말은 테두리
+     * 안에 있으므로 본문 기준 위/아래 테두리는 머리말/꼬리말 바깥에 둔다
+     */
+    private static void setPageBorderFill(WriterContext wContext, XPropertySet ps, Ctrl_SectionDef secd) {
+        if (secd.borderFills == null) return;
+        PageBorderFill pbf = null;
+        for (PageBorderFill b : secd.borderFills) {
+            if ("BOTH".equals(b.type)) {
+                pbf = b;
+                break;
+            }
+        }
+        if (pbf == null) return;
+        HwpRecord_BorderFill bf = wContext.getBorderFill(pbf.borderFill);
+        if (bf == null) return;
+        try {
+            // 배경: 그림 > 색 (흰색/없음은 두지 않는다)
+            boolean filled = false;
+            HwpRecord_BorderFill.Fill fill = bf.fill;
+            if (fill != null && fill.isImageFill() && fill.binItemID != null) {
+                ConvTable.setBackGraphic(wContext, ps, fill.binItemID, fill.mode);
+                filled = true;
+            } else if (fill != null && fill.isColorFill() && fill.faceColor != 0xFFFFFFFF
+                    && (fill.faceColor & 0xFFFFFF) != 0xFFFFFF) {
+                ps.setPropertyValue("BackColor", fill.faceColor & 0xFFFFFF);
+                ps.setPropertyValue("BackTransparent", false);
+                filled = true;
+            }
+            if (filled && ps.getPropertySetInfo().hasPropertyByName("BackgroundFullSize")) {
+                ps.setPropertyValue("BackgroundFullSize", pbf.fillArea == 0);   // 종이 전체 / 쪽(여백 안)
+            }
+
+            // 테두리
+            HwpRecord_BorderFill.Border[] borders = { bf.left, bf.right, bf.top, bf.bottom };
+            boolean any = false;
+            for (HwpRecord_BorderFill.Border b : borders) {
+                if (b != null && b.style != HwpRecordTypes.LineStyle2.NONE) any = true;
+            }
+            if (!any) return;
+            String[] sides = { "Left", "Right", "Top", "Bottom" };
+            int[] offsets = { pbf.offsetLeft & 0xFFFF, pbf.offsetRight & 0xFFFF, pbf.offsetTop & 0xFFFF, pbf.offsetBottom & 0xFFFF };
+            for (int i = 0; i < 4; i++) {
+                BorderLine2 line = Transform.toBorderLine2(borders[i]);
+                int margin = AnyConverter.toInt(ps.getPropertyValue(sides[i] + "Margin"));
+                int offset = Transform.translateHwp2Office(offsets[i]);
+                ps.setPropertyValue(sides[i] + "Border", line);
+                int lineWidth = line.OuterLineWidth + line.InnerLineWidth + line.LineDistance;
+                Object set = ps.getPropertyValue(sides[i] + "Border");     // LibreOffice 가 조정한 굵기 (저장과 같게)
+                if (set instanceof BorderLine2) {
+                    BorderLine2 b = (BorderLine2) set;
+                    lineWidth = b.OuterLineWidth + b.InnerLineWidth + b.LineDistance;
+                }
+                int pos;                    // 종이 끝에서 테두리까지
+                if (pbf.textBorder) {       // 본문 기준 (위 설명)
+                    int body = margin;
+                    // 머리말/꼬리말 포함이면 머리말/꼬리말 바깥 경계가 기준
+                    if (i == 2 && !pbf.headerInside && AnyConverter.toBoolean(ps.getPropertyValue("HeaderIsOn"))) {
+                        body += AnyConverter.toInt(ps.getPropertyValue("HeaderHeight")) + AnyConverter.toInt(ps.getPropertyValue("HeaderBodyDistance"));
+                    } else if (i == 3 && !pbf.footerInside && AnyConverter.toBoolean(ps.getPropertyValue("FooterIsOn"))) {
+                        body += AnyConverter.toInt(ps.getPropertyValue("FooterHeight")) + AnyConverter.toInt(ps.getPropertyValue("FooterBodyDistance"));
+                    }
+                    pos = body - offset;
+                } else {                    // 종이 기준
+                    pos = offset;
+                }
+                // 선 굵기만큼 여백을 남겨 본문이 줄지 않게 한다 (테두리가 여백 경계에 올 때)
+                int newMargin = Math.max(0, Math.min(pos, margin - lineWidth));
+                int distance = Math.max(0, margin - newMargin - lineWidth);
+                ps.setPropertyValue(sides[i] + "Margin", newMargin);
+                ps.setPropertyValue(sides[i] + "BorderDistance", distance);
+            }
+        } catch (Exception | HwpParseException e) {
+            log.log(Level.WARNING, e.toString(), e);
+        }
     }
 
     private static void setBackGraphic(WriterContext wContext, XPropertySet xStyleProps, Ctrl_ShapePic pic) throws Exception, HwpParseException {

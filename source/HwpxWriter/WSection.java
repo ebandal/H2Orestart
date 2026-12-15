@@ -25,6 +25,12 @@ public class WSection {
     public boolean landscape = false;
     public int marginLeft = 8504, marginRight = 8504, marginTop = 5668, marginBottom = 4252;
     public int marginHeader = 4252, marginFooter = 4252, marginGutter = 0;
+    /** 쪽 테두리/배경 (양쪽): 테두리/배경 ID (기본 1 = 없음), 테두리 위치(종이 기준 간격), 채울 영역 */
+    public int pageBorderFillId = 1;
+    public int[] pageBorderOffset = { 1417, 1417, 1417, 1417 };
+    public String pageFillArea = "PAPER";
+    /** 테두리 위치 기준. "CONTENT" 가 종이 끝에서의 간격이다 (한글은 이름과 반대로 그린다. ConvPage.setPageBorderFill) */
+    public String pageTextBorder = "PAPER";
 
     public final List<WParagraph> paragraphs = new ArrayList<WParagraph>();
 
