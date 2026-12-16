@@ -86,6 +86,8 @@ import HwpDoc.paragraph.Ctrl_SectionDef;
 import HwpDoc.paragraph.Ctrl;
 import HwpDoc.paragraph.Ctrl_Common.TextWrap;
 import HwpDoc.paragraph.Ctrl_GeneralShape;
+import HwpDoc.paragraph.Ctrl_Common;
+import HwpDoc.paragraph.Ctrl_Table;
 import HwpDoc.paragraph.Ctrl_ShapePic;
 import HwpDoc.paragraph.HwpParagraph;
 import HwpDoc.section.Page;
@@ -459,32 +461,68 @@ public class ConvPage {
     }
 
     /**
-     * 바탕쪽 개체(글자처럼 취급하지 않는 그림/도형)를 머리말(없으면 꼬리말)에 쪽 기준 위치로 넣어 매 쪽 글 뒤에 나오게 한다.
+     * 바탕쪽 개체(글자처럼 취급하지 않는 그림/도형/표)를 머리말(없으면 꼬리말)에 쪽 기준 위치로 넣어 매 쪽 글 뒤에 나오게 한다.
+     * 표는 쪽 기준 위치의 틀에 넣는다 (ConvTable.makeOuterFrame).
      * LibreOffice 에는 바탕쪽이 없어 머리말에 고정한 개체로 흉내낸다. 머리말/꼬리말이 모두 없으면 첫 그림을 쪽 배경 그림으로 둔다.
      * 머리말 내용을 다 넣은 뒤에 불러야 한다 (머리말을 넣을 때 기존 내용을 지운다)
      */
     /** 바탕쪽에서 온 개체 이름 앞부분 (HWPX 저장에서 바탕쪽으로 되돌린다) */
     public static final String MASTER_PAGE_PREFIX = "h2o-masterpage-";
 
+    private static int masterShapeSeq;
+
     public static void insertMasterPages(WriterContext wContext) {
-        for (Map.Entry<Integer, Ctrl_SectionDef> entry : pageMap.entrySet()) {
+        masterShapeSeq = 0;
+        List<HwpParagraph> inherited = null;
+        for (Map.Entry<Integer, Ctrl_SectionDef> entry : new java.util.TreeMap<Integer, Ctrl_SectionDef>(pageMap).entrySet()) {
             Ctrl_SectionDef secd = entry.getValue();
-            if (secd == null || secd.paras == null || secd.hideMasterPage) continue;
-            List<Ctrl_GeneralShape> shapes = new ArrayList<Ctrl_GeneralShape>();
-            for (HwpParagraph para : secd.paras) {
-                if (para.p == null) continue;
-                for (Ctrl c : para.p) {
-                    if (c instanceof Ctrl_GeneralShape && !((Ctrl_GeneralShape) c).treatAsChar) {
-                        shapes.add((Ctrl_GeneralShape) c);
-                    }
-                }
-            }
-            if (shapes.isEmpty()) continue;
+            if (secd == null) continue;
+            // 바탕쪽이 없는 구역은 앞 구역의 바탕쪽을 쓴다 (한글과 같다)
+            List<HwpParagraph> masterParas = secd.paras != null ? secd.paras : inherited;
+            inherited = masterParas;
+            XPropertySet ps;
             try {
                 XStyleFamiliesSupplier xSupplier = UnoRuntime.queryInterface(XStyleFamiliesSupplier.class, wContext.mMyDocument);
                 XNameAccess xFamilies = UnoRuntime.queryInterface(XNameAccess.class, xSupplier.getStyleFamilies());
                 XNameContainer xFamily = UnoRuntime.queryInterface(XNameContainer.class, xFamilies.getByName("PageStyles"));
-                XPropertySet ps = UnoRuntime.queryInterface(XPropertySet.class, xFamily.getByName(pageStyleNameMap.get(entry.getKey())));
+                ps = UnoRuntime.queryInterface(XPropertySet.class, xFamily.getByName(pageStyleNameMap.get(entry.getKey())));
+            } catch (Exception e) {
+                log.log(Level.SEVERE, e.toString(), e);
+                continue;
+            }
+            List<Ctrl_Common> shapes = new ArrayList<Ctrl_Common>();
+            if (masterParas != null && !secd.hideMasterPage) {
+              for (HwpParagraph para : masterParas) {
+                if (para.p == null) continue;
+                for (Ctrl c : para.p) {
+                    if ((c instanceof Ctrl_GeneralShape || c instanceof Ctrl_Table) && !((Ctrl_Common) c).treatAsChar) {
+                        shapes.add((Ctrl_Common) c);
+                    }
+                }
+              }
+            }
+            try {
+                // 머리말/꼬리말 감추기: 한글은 머리말/꼬리말 자리를 그대로 두고 내용만 감춘다. 가져오기는 머리말을 끄고 위 여백만
+                // 두었으므로 본문이 머리말 높이만큼 올라갔다. 머리말이 끝까지 꺼져 있으면 그 자리를 되살린다 (바탕쪽 개체가
+                // 있으면 빈 머리말을 켜서 거기에 넣는다)
+                if (secd.hideHeader && secd.page.marginHeader > 0 && !AnyConverter.toBoolean(ps.getPropertyValue("HeaderIsOn"))) {
+                    if (shapes.isEmpty()) {
+                        ps.setPropertyValue("TopMargin", Transform.translateHwp2Office(secd.page.marginTop + secd.page.marginHeader));
+                    } else {
+                        ps.setPropertyValue("HeaderIsOn", true);
+                        ps.setPropertyValue("HeaderHeight", Transform.translateHwp2Office(secd.page.marginHeader));
+                        ps.setPropertyValue("HeaderBodyDistance", 0);
+                        ps.setPropertyValue("HeaderIsDynamicHeight", false);
+                    }
+                }
+                if (secd.hideFooter && secd.page.marginFooter > 0 && !AnyConverter.toBoolean(ps.getPropertyValue("FooterIsOn"))) {
+                    ps.setPropertyValue("BottomMargin", Transform.translateHwp2Office(secd.page.marginBottom + secd.page.marginFooter));
+                }
+            } catch (Exception e) {
+                log.log(Level.SEVERE, e.toString(), e);
+            }
+            if (shapes.isEmpty()) continue;
+            try {
                 String which = null;
                 if (AnyConverter.toBoolean(ps.getPropertyValue("HeaderIsOn"))) {
                     which = "Header";
@@ -492,7 +530,7 @@ public class ConvPage {
                     which = "Footer";
                 }
                 if (which == null) {
-                    for (Ctrl_GeneralShape shape : shapes) {
+                    for (Ctrl_Common shape : shapes) {
                         if (shape instanceof Ctrl_ShapePic) {
                             setBackGraphic(wContext, ps, (Ctrl_ShapePic) shape);
                             break;
@@ -527,21 +565,32 @@ public class ConvPage {
                     context2.mText = xText;
                     context2.mTextCursor = xText.createTextCursor();
                     context2.mTextCursor.gotoEnd(false);
-                    for (Ctrl_GeneralShape shape : shapes) {
+                    for (Ctrl_Common shape : shapes) {
                         // 바탕쪽은 본문 뒤에 그린다
                         TextWrap wrap = shape.textWrap;
                         shape.textWrap = TextWrap.BEHIND_TEXT;
                         try {
-                            ConvGraphics.insertShape(context2, shape, 2);
+                            if (shape instanceof Ctrl_Table) {
+                                HwpCallback cb = new HwpCallback();
+                                cb.changeTableFrame(HwpCallback.TableFrame.MAKE);
+                                ConvTable.insertTable(context2, (Ctrl_Table) shape, (short) -1, cb, 3);
+                            } else {
+                                ConvGraphics.insertShape(context2, (Ctrl_GeneralShape) shape, 2);
+                            }
                         } finally {
                             shape.textWrap = wrap;
                         }
                     }
                     // 저장할 때 바탕쪽으로 되돌리도록 이름에 표시한다
+                    // (이름은 문서 안에서 겹치면 안 된다: 같은 바탕쪽을 여러 머리말/구역에 넣는다)
                     for (int i = before; i < drawPage.getCount(); i++) {
                         XNamed named = UnoRuntime.queryInterface(XNamed.class, drawPage.getByIndex(i));
                         if (named != null) {
-                            named.setName(MASTER_PAGE_PREFIX + (i - before + 1));
+                            try {
+                                named.setName(MASTER_PAGE_PREFIX + (++masterShapeSeq));
+                            } catch (RuntimeException e) {
+                                log.log(Level.WARNING, e.toString(), e);
+                            }
                         }
                     }
                 }

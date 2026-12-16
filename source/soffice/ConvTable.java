@@ -191,14 +191,15 @@ public class ConvTable {
 
     public static void insertTable(WriterContext wContext, Ctrl_Table table, short paraShapeID, HwpCallback callback, int step) throws HwpParseException {
         // 테이블 그리기 전, 문단모양 설정한다. 문단에 Frame을 넣기때문에 문단 margin에 맞게 여백이 들어가야 한다.
-        HwpRecord_ParaShape paraShape = wContext.getParaShape((short) paraShapeID);
+        // paraShapeID < 0: 문단 속성은 건드리지 않는다 (바탕쪽 표를 머리말 문단에 틀로 넣을 때, ConvPage.insertMasterPages)
+        HwpRecord_ParaShape paraShape = paraShapeID < 0 ? null : wContext.getParaShape((short) paraShapeID);
         if (paraShape != null) {
             // 함께 쓰는 레코드에 앞 문단의 표 다음 간격 표시가 남아 있을 수 있다. 표 문단에는 적용하지 않는다
             paraShape.firstAfterTable = false;
+            XParagraphCursor paraCursor = UnoRuntime.queryInterface(XParagraphCursor.class, wContext.mTextCursor);
+            XPropertySet paraProps = UnoRuntime.queryInterface(XPropertySet.class, paraCursor);
+            ConvPara.setParagraphProperties(paraProps, paraShape, wContext.getDocInfo().compatibleDoc, ConvPara.PARA_SPACING);
         }
-        XParagraphCursor paraCursor = UnoRuntime.queryInterface(XParagraphCursor.class, wContext.mTextCursor);
-        XPropertySet paraProps = UnoRuntime.queryInterface(XPropertySet.class, paraCursor);
-        ConvPara.setParagraphProperties(paraProps, paraShape, wContext.getDocInfo().compatibleDoc, ConvPara.PARA_SPACING);
         
         XTextFrame xFrame = null;
         XText xFrameText = null;

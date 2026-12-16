@@ -213,9 +213,12 @@ final class SectionXml {
         sb.append("<hp:offset x=\"0\" y=\"0\"/>");
         // 글맵시는 기준 크기(orgSz)에서 배율로 늘린다 (orgSz 를 현재 크기로 쓰면 한글이 글자를 가늘고 작게 그린다)
         boolean art = s.kind == WShape.Kind.TEXTART;
-        int orgW = art ? s.artOrgWidth : s.width, orgH = art ? s.artOrgHeight : s.height;
+        // 가로/세로선: 크기가 0 이면 한글이 선을 그리지 않는다 (한글은 1 로 쓴다). 끝점은 그대로 둔다
+        boolean line = s.kind == WShape.Kind.LINE;
+        int boxW = line ? Math.max(1, s.width) : s.width, boxH = line ? Math.max(1, s.height) : s.height;
+        int orgW = art ? s.artOrgWidth : boxW, orgH = art ? s.artOrgHeight : boxH;
         sb.append("<hp:orgSz width=\"").append(orgW).append("\" height=\"").append(orgH).append("\"/>");
-        sb.append("<hp:curSz width=\"").append(s.width).append("\" height=\"").append(s.height).append("\"/>");
+        sb.append("<hp:curSz width=\"").append(boxW).append("\" height=\"").append(boxH).append("\"/>");
         sb.append("<hp:flip horizontal=\"0\" vertical=\"0\"/>");
         sb.append("<hp:rotationInfo angle=\"0\" centerX=\"").append(s.width / 2).append("\" centerY=\"").append(s.height / 2)
           .append("\" rotateimage=\"1\"/>");
@@ -321,7 +324,7 @@ final class SectionXml {
             sb.append("</hp:drawText>");
             points(sb, s.width, s.height);
         }
-        sb.append("<hp:sz width=\"").append(s.width).append("\" widthRelTo=\"ABSOLUTE\" height=\"").append(s.height)
+        sb.append("<hp:sz width=\"").append(boxW).append("\" widthRelTo=\"ABSOLUTE\" height=\"").append(boxH)
           .append("\" heightRelTo=\"ABSOLUTE\" protect=\"0\"/>");
         sb.append("<hp:pos treatAsChar=\"").append(s.treatAsChar ? 1 : 0)
           // 개체가 쪽(셀) 영역 안에 머물도록 (한글 기본값. 0 이면 셀 안의 개체가 셀 밖 기준으로 놓인다)

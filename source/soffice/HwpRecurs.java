@@ -21,6 +21,7 @@
 package soffice;
 
 import java.util.logging.Level;
+import com.sun.star.text.XTextField;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
@@ -371,8 +372,13 @@ public class HwpRecurs {
                 break;
             case "onta":    // 자동 번호
                 Ctrl_AutoNumber autoNumber = (Ctrl_AutoNumber) ctrl;
-                if (callback!=null) {
+                if (callback!=null && callback.getClass()!=HwpCallback.class) {
                     callback.onAutoNumber(autoNumber, para.paraStyleID, para.paraShapeID);
+                } else {
+                    // 머리말/꼬리말 밖(글상자, 바탕쪽 등)의 쪽 번호/전체 쪽수: 필드로 넣는다.
+                    // 기존: 머리말/꼬리말 콜백만 처리해 바탕쪽 글상자의 쪽 번호가 빠졌다
+                    insertPageField(wContext, autoNumber, step);
+                    append = true;
                 }
                 break;
             case "onwn":    // 새 번호 지정
@@ -536,6 +542,32 @@ public class HwpRecurs {
     }
 
     /** 커서 바로 앞 글자에 글자 모양을 적용한다 */
+    /** 쪽 번호/전체 쪽수 필드 (다른 번호 종류는 넣지 않는다) */
+    private static void insertPageField(WriterContext wContext, Ctrl_AutoNumber autoNumber, int step) {
+        String service;
+        if (autoNumber.numType == Ctrl_AutoNumber.NumType.PAGE) {
+            service = "com.sun.star.text.textfield.PageNumber";
+        } else if (autoNumber.numType == Ctrl_AutoNumber.NumType.TOTAL_PAGE) {
+            service = "com.sun.star.text.textfield.PageCount";
+        } else {
+            return;
+        }
+        try {
+            XTextField field = UnoRuntime.queryInterface(XTextField.class, wContext.mMSF.createInstance(service));
+            XPropertySet fp = UnoRuntime.queryInterface(XPropertySet.class, field);
+            fp.setPropertyValue("NumberingType", com.sun.star.style.NumberingType.ARABIC);
+            if (autoNumber.numType == Ctrl_AutoNumber.NumType.PAGE) {
+                fp.setPropertyValue("SubType", com.sun.star.text.PageNumberType.CURRENT);
+            }
+            wContext.mText.insertTextContent(wContext.mTextCursor, field, false);
+            if (autoNumber.runCharShapeId >= 0) {
+                styleLastChar(wContext, autoNumber.runCharShapeId, step);
+            }
+        } catch (Exception e) {
+            log.log(Level.SEVERE, e.toString(), e);
+        }
+    }
+
     private static void styleLastChar(WriterContext wContext, int charShapeId, int step) {
         HwpRecord_CharShape charShape = wContext.getCharShape((short) charShapeId);
         if (charShape == null) {
