@@ -531,8 +531,7 @@ public class HwpRecurs {
     /** 커서가 있는 문단의 처음부터 커서까지의 글 */
     private static String textBeforeCursor(WriterContext wContext) {
         try {
-            XParagraphCursor pc = UnoRuntime.queryInterface(XParagraphCursor.class,
-                    wContext.mText.createTextCursorByRange(wContext.mTextCursor.getEnd()));
+            XParagraphCursor pc = UnoRuntime.queryInterface(XParagraphCursor.class, wContext.scratchCursor(false));
             if (pc == null) return "";
             pc.gotoStartOfParagraph(true);
             return pc.getString();
@@ -574,7 +573,7 @@ public class HwpRecurs {
             return;
         }
         try {
-            XTextCursor c = wContext.mText.createTextCursorByRange(wContext.mTextCursor.getEnd());
+            XTextCursor c = wContext.scratchCursor(false);
             c.goLeft((short) 1, true);
             XPropertySet props = UnoRuntime.queryInterface(XPropertySet.class, c);
             HwpRecord_BorderFill borderFill = wContext.getBorderFill(charShape.borderFillIDRef);
@@ -593,8 +592,7 @@ public class HwpRecurs {
      */
     private static void markInsertedPara(WriterContext wContext) {
         try {
-            XParagraphCursor c = UnoRuntime.queryInterface(XParagraphCursor.class,
-                    wContext.mText.createTextCursorByRange(wContext.mTextCursor.getStart()));
+            XParagraphCursor c = UnoRuntime.queryInterface(XParagraphCursor.class, wContext.scratchCursor(true));
             if (c == null || !c.gotoPreviousParagraph(false)) return;
             XPropertySet ps = UnoRuntime.queryInterface(XPropertySet.class, c);
             com.sun.star.container.XNameContainer attrs = UnoRuntime.queryInterface(com.sun.star.container.XNameContainer.class,
@@ -628,8 +626,7 @@ public class HwpRecurs {
             return;
         }
         try {
-            XParagraphCursor c = UnoRuntime.queryInterface(XParagraphCursor.class,
-                    wContext.mText.createTextCursorByRange(wContext.mTextCursor.getEnd()));
+            XParagraphCursor c = UnoRuntime.queryInterface(XParagraphCursor.class, wContext.scratchCursor(false));
             if (c == null || c.isStartOfParagraph()) return;
             c.goLeft((short) 1, true);
             if (!c.getString().isEmpty()) return;      // 보통 글자: 개체 자리가 아니다

@@ -86,6 +86,23 @@ public class WriterContext implements IContext {
     public XTextDocument mMyDocument = null;
     public XText mText = null;
     public XTextCursor mTextCursor = null;
+
+    // 잠깐 쓰는 커서는 하나를 다시 쓴다. LibreOffice 커서는 Java 가 GC 로 풀 때까지 문서에 남아, 글자/문단을 넣을 때마다
+    // 모든 커서 위치를 고친다 (만든 만큼 넣기가 느려진다: 큰 문서에서 가져오기가 수 분씩 걸렸다)
+    private XText scratchText;
+    private XTextCursor scratchCursor;
+
+    /** 지금 커서(mTextCursor) 위치의 임시 커서 (atStart: 선택의 시작, 아니면 끝). 다음 호출 때 다시 옮겨 쓴다 */
+    public XTextCursor scratchCursor(boolean atStart) {
+        if (scratchCursor == null || scratchText != mText) {
+            scratchText = mText;
+            scratchCursor = mText.createTextCursorByRange(atStart ? mTextCursor.getStart() : mTextCursor.getEnd());
+        } else {
+            scratchCursor.gotoRange(mTextCursor, false);
+            if (atStart) scratchCursor.collapseToStart(); else scratchCursor.collapseToEnd();
+        }
+        return scratchCursor;
+    }
     public Path userHomeDir = null;
     /** 개체로 시작하는 문단에서 개체를 넣기 전에 지정한 문단 스타일 (HwpRecurs). 첫 글자를 넣을 때 다시 지정하지 않는다 */
     public String styleSetBeforeShape = null;
