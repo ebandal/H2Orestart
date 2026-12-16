@@ -43,6 +43,7 @@ import HwpDoc.paragraph.HwpParagraph;
 import soffice.ConvEquation;
 import soffice.ConvFootnote;
 import soffice.ConvGraphics;
+import soffice.ConvTrackChange;
 import soffice.ConvNumbering;
 import soffice.ConvPage;
 import soffice.ConvPara;
@@ -361,6 +362,9 @@ public final class H2OrestartImpl extends WeakBase implements ebandal.libreoffic
                 // context.mMyDocument.unlockControllers();
             }
 
+            // 문단 끝까지였던 마지막 변경 추적
+            ConvTrackChange.finish(writerContext);
+
             // 바탕쪽 개체 (머리말을 다 넣은 뒤)
             ConvPage.insertMasterPages(writerContext);
 
@@ -550,6 +554,7 @@ public final class H2OrestartImpl extends WeakBase implements ebandal.libreoffic
     private void reset() {
         log.fine("Resetting Page info.");
         ConvPage.reset(writerContext);
+        ConvTrackChange.reset();
         log.fine("Resetting Numbering info.");
         ConvNumbering.reset(writerContext);
         log.fine("Resetting Paragraph info.");

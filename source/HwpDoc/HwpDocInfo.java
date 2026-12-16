@@ -60,6 +60,19 @@ public class HwpDocInfo {
     private HwpFile        parentHwp;
     public List<HwpRecord> recordList;
 
+    /** 변경 추적 정보 (HWPX hh:trackChange) */
+    public static class TrackChange {
+        /** Insert, Delete, CharShape, ParaShape */
+        public String type;
+        /** 2022-04-11T04:50:00Z */
+        public String date;
+        public int authorId;
+    }
+    /** id → 변경 추적 정보 */
+    public final java.util.Map<Integer, TrackChange> trackChanges = new LinkedHashMap<Integer, TrackChange>();
+    /** 작성자 id → 이름 */
+    public final java.util.Map<Integer, String> trackChangeAuthors = new LinkedHashMap<Integer, String>();
+
     public LinkedHashMap<String, HwpRecord> binDataList;
     public List<HwpRecord> faceNameList;
     /** 언어별(한글, 영문, 한자, 일어, 기타, 기호, 사용자) 글꼴이 faceNameList 에서 시작하는 위치.
@@ -423,8 +436,37 @@ public class HwpDocInfo {
             case "hh:memoProperties":
                 break;
             case "hh:trackChanges":
+                {
+                    NodeList children = node.getChildNodes();
+                    for (int j=0; j<children.getLength(); j++) {
+                        Node childNode = children.item(j);
+                        if (!"hh:trackChange".equals(childNode.getNodeName())) continue;
+                        Element e = (Element) childNode;
+                        TrackChange tc = new TrackChange();
+                        tc.type = e.getAttribute("type");
+                        tc.date = e.getAttribute("date");
+                        try {
+                            tc.authorId = Integer.parseInt(e.getAttribute("authorID"));
+                            trackChanges.put(Integer.parseInt(e.getAttribute("id")), tc);
+                        } catch (NumberFormatException ex) {
+                        }
+                    }
+                }
                 break;
+            case "hh:trackChangeAuthors":
             case "hh:trackChangeAuthros":
+                {
+                    NodeList children = node.getChildNodes();
+                    for (int j=0; j<children.getLength(); j++) {
+                        Node childNode = children.item(j);
+                        if (!"hh:trackChangeAuthor".equals(childNode.getNodeName())) continue;
+                        Element e = (Element) childNode;
+                        try {
+                            trackChangeAuthors.put(Integer.parseInt(e.getAttribute("id")), e.getAttribute("name"));
+                        } catch (NumberFormatException ex) {
+                        }
+                    }
+                }
                 break;
             }
         }

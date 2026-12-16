@@ -138,6 +138,10 @@ final class SectionXml {
                 return;
             }
         }
+        if (r.track != null) {
+            sb.append("<hp:t>").append(r.track).append("</hp:t></hp:run>");
+            return;
+        }
         if (r.compose != null) {
             // 글자 겹침. 글자 모양은 첫 글자만 (한글: 나머지는 "지정 안 함" 4294967295)
             String[] v = r.compose.split("\\|", 5);

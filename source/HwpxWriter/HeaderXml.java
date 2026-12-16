@@ -34,12 +34,32 @@ final class HeaderXml {
         numberings(sb, doc);
         paraProperties(sb, doc);
         styles(sb, doc);
+        trackChanges(sb, doc);
         sb.append("</hh:refList>");
         sb.append("<hh:compatibleDocument targetProgram=\"HWP201X\"><hh:layoutCompatibility/></hh:compatibleDocument>");
         sb.append("<hh:docOption><hh:linkinfo path=\"\" pageInherit=\"0\" footnoteInherit=\"0\"/></hh:docOption>");
-        sb.append("<hh:trackchageConfig flags=\"56\"/>");
+        // 한글 2022 표기 (trackchageConfig). 기록 중이면 1번 비트
+        sb.append("<hh:trackchageConfig flags=\"").append(doc.trackRecording ? 57 : 56).append("\"/>");
         sb.append("</hh:head>");
         return sb.toString();
+    }
+
+    /** 변경 추적 목록과 작성자 (한글 2022 와 같이 스타일 다음) */
+    private static void trackChanges(StringBuilder sb, WDocument doc) {
+        if (doc.trackChanges.isEmpty()) return;
+        sb.append("<hh:trackChanges itemCnt=\"").append(doc.trackChanges.size()).append("\">");
+        for (int i = 0; i < doc.trackChanges.size(); i++) {
+            WDocument.TrackChange t = doc.trackChanges.get(i);
+            sb.append("<hh:trackChange type=\"").append(t.type).append("\" date=\"").append(Xml.esc(t.date))
+              .append("\" authorID=\"").append(t.authorId).append("\" hide=\"0\" id=\"").append(i + 1).append("\"/>");
+        }
+        sb.append("</hh:trackChanges>");
+        sb.append("<hh:trackChangeAuthors itemCnt=\"").append(doc.trackAuthors.size()).append("\">");
+        for (int i = 0; i < doc.trackAuthors.size(); i++) {
+            sb.append("<hh:trackChangeAuthor name=\"").append(Xml.esc(doc.trackAuthors.get(i))).append("\" mark=\"1\" id=\"")
+              .append(i + 1).append("\"/>");
+        }
+        sb.append("</hh:trackChangeAuthors>");
     }
 
     private static void fontfaces(StringBuilder sb, WDocument doc) {

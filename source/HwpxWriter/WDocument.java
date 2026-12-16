@@ -43,6 +43,29 @@ public class WDocument {
     public final List<WBorderFill> borderFillList = new ArrayList<WBorderFill>();
     public final List<WSection> sections = new ArrayList<WSection>();
 
+    /** 변경 추적 (hh:trackChange). id 는 순서 + 1 */
+    public static class TrackChange {
+        /** Insert, Delete */
+        public String type;
+        /** 2022-04-11T04:50:00Z */
+        public String date;
+        public int authorId;
+    }
+    public final List<TrackChange> trackChanges = new ArrayList<TrackChange>();
+    /** 변경 추적 작성자. id 는 순서 + 1 */
+    public final List<String> trackAuthors = new ArrayList<String>();
+    /** 변경 내용 기록 중 */
+    public boolean trackRecording;
+
+    public int addTrackAuthor(String name) {
+        int i = trackAuthors.indexOf(name);
+        if (i < 0) {
+            trackAuthors.add(name);
+            i = trackAuthors.size() - 1;
+        }
+        return i + 1;
+    }
+
     /** 문서 정보 (content.hpf). 날짜는 UTC 의 yyyy-MM-dd'T'HH:mm:ss'Z', 비어 있으면 저장 시각 */
     public String title = "";
     public String creator = "";

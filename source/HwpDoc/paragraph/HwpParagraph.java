@@ -216,11 +216,13 @@ public class HwpParagraph {
                     case "hp:markpenBegin":    // 134 page
                     case "hp:markpenEnd":
                         break;
-                    case "hp:titleMark":
                     case "hp:insertBegin":
                     case "hp:insertEnd":
                     case "hp:deleteBegin":
                     case "hp:deleteEnd":
+                        p.add(new Ctrl_TrackChange(child));
+                        break;
+                    case "hp:titleMark":
                         if (log.isLoggable(Level.FINE)) {
                             throw new NotImplementedException("hp:t");
                         }

@@ -78,6 +78,8 @@ public class WParagraph {
         public String dutmalAttrs;
         /** 이어진 구간을 한 덧말로 합치는 열쇠 (가져오기 일련번호 등) */
         public String dutmalKey;
+        /** 변경 추적 표시 (hp:insertBegin 등 XML). 글자 없이 이것만 쓴다. 없으면 null */
+        public String track;
 
         public WRun(int charPrId, String text) {
             this.charPrId = charPrId;

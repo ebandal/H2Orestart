@@ -15,6 +15,9 @@
  */
 package HwpxExport;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -86,6 +89,12 @@ public class LoToHwpx {
             throw new IllegalArgumentException("not a text document");
         }
         c.textDoc = textDoc;
+        try {
+            XPropertySet dp = UnoRuntime.queryInterface(XPropertySet.class, component);
+            c.doc.trackRecording = dp != null && AnyConverter.toBoolean(dp.getPropertyValue("RecordChanges"));
+        } catch (com.sun.star.uno.Exception | RuntimeException e) {
+            log.log(Level.FINE, e.toString(), e);
+        }
         c.documentInfo(component, context);
         c.defaultStyle();
         c.body(textDoc);
@@ -1246,10 +1255,23 @@ public class LoToHwpx {
         String rubyText = null;         // 지금 윗주 안이면 윗주 글자 (윗주 시작 구간에만 있다)
         String rubyAttrs = null;        // 윗주 정렬/위치로 만든 덧말 속성
         int rubySeq = 0;
+        // 앞 문단에서 이어지는 변경 추적: 한글은 문단마다 따로 표시한다 (새 Id 로 다시 시작)
+        Map<String, WParagraph.WRun> reopened = new HashMap<String, WParagraph.WRun>();
+        for (Map.Entry<String, int[]> e : openRedlines.entrySet()) {
+            int[] v = e.getValue();
+            v[0] = ++trackMarkId;
+            WParagraph.WRun r = trackRun(endCpGuess(pp), v[2] == 1 ? "delete" : "insert", true, v[0], v[1], false);
+            p.runs.add(r);
+            reopened.put(e.getKey(), r);
+        }
         while (en.hasMoreElements()) {
             Object portion = en.nextElement();
             XPropertySet ps = UnoRuntime.queryInterface(XPropertySet.class, portion);
             String type = AnyConverter.toString(ps.getPropertyValue("TextPortionType"));
+            if ("Redline".equals(type)) {
+                redline(ps, p, reopened);
+                continue;
+            }
             if ("Ruby".equals(type)) {
                 // 윗주 시작(윗주 글자 있음)/끝(없음) 구간
                 rubyText = rubyText(ps);
@@ -1326,11 +1348,21 @@ public class LoToHwpx {
 
             // 같은 글자 모양이 이어지면 run 을 합친다 (한글도 같은 모양은 한 run)
             if (!p.runs.isEmpty() && p.runs.get(p.runs.size() - 1).charPrId == cp && p.runs.get(p.runs.size() - 1).shape == null
-                    && p.runs.get(p.runs.size() - 1).autoNum == null && p.runs.get(p.runs.size() - 1).note == null) {
+                    && p.runs.get(p.runs.size() - 1).autoNum == null && p.runs.get(p.runs.size() - 1).note == null
+                    && p.runs.get(p.runs.size() - 1).track == null) {
                 p.runs.get(p.runs.size() - 1).text += s;
             } else {
                 p.runs.add(new WParagraph.WRun(cp, s));
             }
+        }
+        // 문단 끝을 넘는 변경 추적: 문단 끝(paraend)까지로 닫는다
+        for (Map.Entry<String, int[]> e : openRedlines.entrySet()) {
+            int[] v = e.getValue();
+            WParagraph.WRun re = reopened.get(e.getKey());
+            if (re != null && !p.runs.isEmpty() && p.runs.get(p.runs.size() - 1) == re) {
+                p.runs.remove(p.runs.size() - 1);    // 이 문단에는 내용이 없다 (문단 끝만)
+            }
+            p.runs.add(trackRun(re != null ? re.charPrId : endCpGuess(pp), v[2] == 1 ? "delete" : "insert", false, v[0], v[1], true));
         }
         boolean floating = floatingShapes(paraObj, p, target == section.paragraphs);
         // 문단 끝 글자 모양 = 문단의 글자 속성. 가져오기는 문단 끝(beforeParaBreak)에서 이 모양으로 문단 속성을
@@ -1423,9 +1455,72 @@ public class LoToHwpx {
         // 빈 run 정리 (개체 run 은 남긴다)
         for (java.util.Iterator<WParagraph.WRun> it = p.runs.iterator(); it.hasNext();) {
             WParagraph.WRun r = it.next();
-            if (r.shape == null && (r.text == null || r.text.isEmpty())) it.remove();
+            if (r.shape == null && r.track == null && (r.text == null || r.text.isEmpty())) it.remove();
         }
         return true;
+    }
+
+    /** 열린 변경 추적: LibreOffice 변경 식별자 → {표시 Id, TcId, 지움 1} */
+    private final Map<String, int[]> openRedlines = new LinkedHashMap<String, int[]>();
+    /** LibreOffice 변경 식별자 → TcId (header.xml hh:trackChange id) */
+    private final Map<String, Integer> redlineTcIds = new HashMap<String, Integer>();
+    private int trackMarkId;
+
+    /**
+     * 변경 내용 구간 시작/끝 (가져오기 ConvTrackChange 의 역). 넣음/지움만 쓴다.
+     * 지운 글자는 문서에 남아 있으므로 그 글자는 보통 글자처럼 쓰고 앞뒤에 표시만 넣는다
+     */
+    private void redline(XPropertySet ps, WParagraph p, Map<String, WParagraph.WRun> reopened) throws com.sun.star.uno.Exception {
+        String type = AnyConverter.toString(ps.getPropertyValue("RedlineType"));
+        boolean delete = "Delete".equals(type);
+        if (!delete && !"Insert".equals(type)) return;
+        String ident = AnyConverter.toString(ps.getPropertyValue("RedlineIdentifier"));
+        boolean start = AnyConverter.toBoolean(ps.getPropertyValue("IsStart"));
+        int cp = doc.addCharPr(charPr(ps));
+        if (start) {
+            if (openRedlines.containsKey(ident)) return;
+            Integer tc = redlineTcIds.get(ident);
+            if (tc == null) {
+                WDocument.TrackChange t = new WDocument.TrackChange();
+                t.type = delete ? "Delete" : "Insert";
+                t.date = trackDate(ps.getPropertyValue("RedlineDateTime"));
+                Object author = ps.getPropertyValue("RedlineAuthor");
+                t.authorId = doc.addTrackAuthor(author instanceof String ? (String) author : "");
+                doc.trackChanges.add(t);
+                tc = doc.trackChanges.size();
+                redlineTcIds.put(ident, tc);
+            }
+            int id = ++trackMarkId;
+            openRedlines.put(ident, new int[] { id, tc, delete ? 1 : 0 });
+            p.runs.add(trackRun(cp, delete ? "delete" : "insert", true, id, tc, false));
+        } else {
+            int[] v = openRedlines.remove(ident);
+            if (v == null) return;
+            WParagraph.WRun re = reopened.remove(ident);
+            if (re != null && !p.runs.isEmpty() && p.runs.get(p.runs.size() - 1) == re) {
+                p.runs.remove(p.runs.size() - 1);    // 앞 문단 끝에서 바로 끝났다 (문단 끝만 바뀜)
+                return;
+            }
+            p.runs.add(trackRun(cp, delete ? "delete" : "insert", false, v[0], v[1], false));
+        }
+    }
+
+    private static WParagraph.WRun trackRun(int cp, String kind, boolean begin, int id, int tcId, boolean paraEnd) {
+        WParagraph.WRun r = new WParagraph.WRun(cp, "");
+        r.track = begin ? "<hp:" + kind + "Begin Id=\"" + id + "\" TcId=\"" + tcId + "\"/>"
+                        : "<hp:" + kind + "End Id=\"" + id + "\" TcId=\"" + tcId + "\" paraend=\"" + (paraEnd ? 1 : 0) + "\"/>";
+        return r;
+    }
+
+    /** 문단 글자 모양 (변경 추적 표시 run 에 쓴다) */
+    private int endCpGuess(XPropertySet pp) throws com.sun.star.uno.Exception {
+        return doc.addCharPr(charPr(pp));
+    }
+
+    private static String trackDate(Object o) {
+        if (!(o instanceof com.sun.star.util.DateTime)) return "";
+        com.sun.star.util.DateTime d = (com.sun.star.util.DateTime) o;
+        return String.format("%04d-%02d-%02dT%02d:%02d:%02dZ", d.Year, d.Month, d.Day, d.Hours, d.Minutes, d.Seconds);
     }
 
     /** 글맵시 (가져오기 ConvGraphics.insertTextArt 의 역): 글자, 글꼴, 색은 도형에서, 모양 정보는 설명에서 */

@@ -58,6 +58,7 @@ import HwpDoc.section.Page;
 import soffice.HwpCallback.TableFrame;
 import HwpDoc.paragraph.HwpParagraph;
 import HwpDoc.paragraph.LineSeg;
+import HwpDoc.paragraph.Ctrl_TrackChange;
 
 public class HwpRecurs {
     private static final Logger log = Logger.getLogger(HwpRecurs.class.getName());
@@ -67,6 +68,9 @@ public class HwpRecurs {
 
     // 컨트롤에 쓰기는 wContext로, 페이지에 쓰기는 parentWriterContext로 (각주,미주)
     public static void printParaRecurs(WriterContext wContext, WriterContext parentWriterContext, HwpParagraph para, HwpCallback callback, int step) throws HwpParseException {
+
+        // 앞 문단 끝까지였던 변경 추적을 닫는다 (문단 나누기를 넣은 뒤)
+        ConvTrackChange.paragraphStarted(wContext);
 
         // PARA_BREAK 후 return 되기 전에  default로 만들 필요 있음. 그래서 가장 먼저 한다.
         if (step<=1 && oldParaShapeID!=para.paraShapeID) {
@@ -339,6 +343,9 @@ public class HwpRecurs {
                     append = true;
                 }
                 break;
+            case Ctrl_TrackChange.CTRL_ID:  // 변경 추적 표시 (ConvTrackChange)
+                ConvTrackChange.mark(wContext, (Ctrl_TrackChange) ctrl);
+                break;
             case "tudt":    // 덧말: 본말에 윗주를 단다 (ConvDutmal)
                 {
                     Ctrl_Dutmal dutmal = (Ctrl_Dutmal) ctrl;
@@ -492,7 +499,8 @@ public class HwpRecurs {
         if (para.p == null) return true;
         for (Ctrl c : para.p) {
             if (c instanceof Ctrl_Character || c instanceof Ctrl_SectionDef || c instanceof Ctrl_ColumnDef
-                    || c instanceof Ctrl_HeadFoot || c instanceof Ctrl_PageNumPos || c instanceof Ctrl_NewNumber) {
+                    || c instanceof Ctrl_HeadFoot || c instanceof Ctrl_PageNumPos || c instanceof Ctrl_NewNumber
+                    || c instanceof Ctrl_TrackChange) {
                 continue;
             }
             return false;
