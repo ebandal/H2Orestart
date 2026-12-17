@@ -615,6 +615,9 @@ public class ConvTable {
         frameProps.setPropertyValue("BottomMargin", 0);
         // 안쪽여백을 0으로...
         frameProps.setPropertyValue("BorderDistance", 0);
+        // 틀 자체는 채우지 않는다 (틀 스타일의 바탕이 겹친 자리의 다른 글자를 가리지 않도록. 표 배경은 표와 셀이 그린다)
+        frameProps.setPropertyValue("FillStyle", com.sun.star.drawing.FillStyle.NONE);
+        frameProps.setPropertyValue("FillTransparence", (short) 100);
 
         XText xText = wContext.mTextCursor.getText();
         xText.insertTextContent(wContext.mTextCursor, xFrame, false);
