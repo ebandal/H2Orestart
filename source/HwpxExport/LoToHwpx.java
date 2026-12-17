@@ -697,7 +697,7 @@ public class LoToHwpx {
         java.util.List<String> styles = new java.util.ArrayList<String>();
         String cur = null;
         for (Object elem : all) {
-            String pd = pageDescName(elem);
+            String pd = basePageStyle(pageDescName(elem));     // 감추기 쪽 스타일은 구역을 나누지 않는다
             if (parts.isEmpty()) {
                 cur = !pd.isEmpty() ? pd : pageStyleName(elem);
                 parts.add(new java.util.ArrayList<Object>());
@@ -722,6 +722,25 @@ public class LoToHwpx {
                 // 구역 시작은 새 쪽이다. 쪽 나눔을 함께 쓰면 가져오기가 빈 문단을 하나 더 만든다 (ConvPage.makeNextPage)
                 section.paragraphs.get(0).pageBreak = false;
             }
+        }
+    }
+
+    /** 가져오기(ConvPage)가 만든 감추기 쪽 스타일 이름: 구역 쪽 스타일 이름 + 이것 + 감출 것(16진수) */
+    private static final String PAGE_HIDE_SEP = " 감추기 ";
+
+    private static String basePageStyle(String name) {
+        int i = name.indexOf(PAGE_HIDE_SEP);
+        return i < 0 ? name : name.substring(0, i);
+    }
+
+    /** 감추기 쪽 스타일이면 감출 것 (hp:pageHiding), 아니면 0 */
+    private static int pageHideOf(String name) {
+        int i = name.indexOf(PAGE_HIDE_SEP);
+        if (i < 0) return 0;
+        try {
+            return Integer.parseInt(name.substring(i + PAGE_HIDE_SEP.length()), 16) & 0x3F;
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 
@@ -1080,6 +1099,10 @@ public class LoToHwpx {
 
         WParagraph p = new WParagraph();
         p.table = t;
+        p.pageHide = pageHideOf(pageDescName(tableObj));     // 쪽 첫 개체가 표인 감추기
+        if (p.pageHide != 0) {
+            p.pageBreak = !target.isEmpty();
+        }
         target.add(p);
         if (!t.treatAsChar) floatTables.add(new Object[] { p, leftMm });
     }
@@ -1248,6 +1271,10 @@ public class LoToHwpx {
         Object bt = pp.getPropertyValue("BreakType");
         if (bt instanceof BreakType && (bt == BreakType.PAGE_BEFORE || bt == BreakType.PAGE_BOTH)) {
             p.pageBreak = !target.isEmpty();
+        }
+        p.pageHide = pageHideOf(pageDescName(paraObj));
+        if (p.pageHide != 0) {
+            p.pageBreak = !target.isEmpty();     // 감추기 쪽 스타일은 새 쪽에서 시작한다
         }
 
         XEnumerationAccess ea = UnoRuntime.queryInterface(XEnumerationAccess.class, paraObj);

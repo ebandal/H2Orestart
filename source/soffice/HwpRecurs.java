@@ -92,6 +92,17 @@ public class HwpRecurs {
             }
         }
 
+        // 감추기: 쪽이 시작하는 문단(구역 첫 문단, 쪽 나눔)에 든 것만 옮긴다 (ConvPage.setPageHide)
+        if (step==1 && para.p!=null) {
+            int pageHide = ConvPage.pageHideOf(para);
+            if (pageHide != 0) {
+                boolean sectionStart = para.p.stream().anyMatch(c -> c instanceof Ctrl_SectionDef);
+                if (sectionStart || (para.breakType&0x05)!=0) {
+                    ConvPage.setPageHide(wContext, pageHide, sectionStart);
+                }
+            }
+        }
+
         if (para.p==null) {
             if (callback==null || callback.onParaBreak()==false) {
                 // 글자 없는 문단에는 표 다음 간격 보정을 하지 않는다 (v0.8.1 과 같은 간격. 한글과 비교해 확인)
@@ -506,7 +517,8 @@ public class HwpRecurs {
         for (Ctrl c : para.p) {
             if (c instanceof Ctrl_Character || c instanceof Ctrl_SectionDef || c instanceof Ctrl_ColumnDef
                     || c instanceof Ctrl_HeadFoot || c instanceof Ctrl_PageNumPos || c instanceof Ctrl_NewNumber
-                    || c instanceof Ctrl_TrackChange) {
+                    || c instanceof Ctrl_TrackChange
+                    || c instanceof HwpDoc.paragraph.Ctrl_PageHide) {
                 continue;
             }
             return false;

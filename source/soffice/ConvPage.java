@@ -64,6 +64,10 @@ import com.sun.star.text.XTextCursor;
 import com.sun.star.text.XParagraphCursor;
 import com.sun.star.text.XTextDocument;
 import com.sun.star.text.XTextField;
+import com.sun.star.text.XTextCopy;
+import com.sun.star.beans.Property;
+import com.sun.star.beans.PropertyAttribute;
+import com.sun.star.drawing.FillStyle;
 import com.sun.star.table.BorderLine2;
 import com.sun.star.uno.AnyConverter;
 import com.sun.star.container.XNamed;
@@ -81,6 +85,7 @@ import HwpDoc.HwpElement.HwpRecord_ParaShape;
 import HwpDoc.paragraph.Ctrl_AutoNumber;
 import HwpDoc.paragraph.Ctrl_ColumnDef;
 import HwpDoc.paragraph.Ctrl_HeadFoot;
+import HwpDoc.paragraph.Ctrl_PageHide;
 import HwpDoc.paragraph.Ctrl_PageNumPos;
 import HwpDoc.paragraph.Ctrl_SectionDef;
 import HwpDoc.paragraph.Ctrl;
@@ -118,6 +123,9 @@ public class ConvPage {
 
     public static void reset(WriterContext wContext) {
         deleteAllCustomPageStyle(wContext);
+        pageHideStyles.clear();
+        pageNumText.clear();
+        pendingPageHide = 0;
         headerDone.clear();
         footerDone.clear();
         secdIndex = 0;
@@ -134,6 +142,11 @@ public class ConvPage {
                 XNameContainer xFamily = (XNameContainer) UnoRuntime.queryInterface(XNameContainer.class,
                         xFamilies.getByName("PageStyles"));
 
+                for (String name : pageHideStyles.keySet()) {
+                    if (xFamily.hasByName(name)) {
+                        xFamily.removeByName(name);
+                    }
+                }
                 for (Integer custIndex : pageStyleNameMap.keySet()) {
                     try {
                         if (xFamily.hasByName(pageStyleNameMap.get(custIndex))) {
@@ -473,6 +486,7 @@ public class ConvPage {
 
     public static void insertMasterPages(WriterContext wContext) {
         masterShapeSeq = 0;
+        java.util.TreeMap<Integer, String> hideAnchors = new java.util.TreeMap<Integer, String>();
         List<HwpParagraph> inherited = null;
         for (Map.Entry<Integer, Ctrl_SectionDef> entry : new java.util.TreeMap<Integer, Ctrl_SectionDef>(pageMap).entrySet()) {
             Ctrl_SectionDef secd = entry.getValue();
@@ -480,18 +494,39 @@ public class ConvPage {
             // 바탕쪽이 없는 구역은 앞 구역의 바탕쪽을 쓴다 (한글과 같다)
             List<HwpParagraph> masterParas = secd.paras != null ? secd.paras : inherited;
             inherited = masterParas;
+            String baseName = pageStyleNameMap.get(entry.getKey());
+            // 감추기 쪽 스타일은 바탕쪽 개체를 넣기 전에 만든다 (넣은 개체 이름이 겹치지 않게 따로 넣는다)
+            List<PageHideStyle> hides = new ArrayList<PageHideStyle>();
+            for (PageHideStyle h : pageHideStyles.values()) {
+                // 감출 것이 없으면 쪽 스타일을 만들지 않는다 (쪽 스타일이 바뀌면 그 쪽의 배치가 조금 달라진다)
+                if (h.base.equals(baseName) && pageHideHasEffect(wContext, h, secd, masterParas)
+                        && fillPageHideStyle(wContext, h)) {
+                    hides.add(h);
+                    for (Integer index : h.anchors) {
+                        hideAnchors.put(index, h.name);
+                    }
+                }
+            }
+            insertMasterPage(wContext, baseName, secd, masterParas, false);
+            for (PageHideStyle h : hides) {
+                insertMasterPage(wContext, h.name, secd, masterParas, (h.hide & Ctrl_PageHide.MASTER_PAGE) != 0);
+            }
+        }
+        applyPageHideAnchors(wContext, hideAnchors);
+    }
+
+    private static void insertMasterPage(WriterContext wContext, String styleName, Ctrl_SectionDef secd,
+                                         List<HwpParagraph> masterParas, boolean hideMaster) {
+        {
             XPropertySet ps;
             try {
-                XStyleFamiliesSupplier xSupplier = UnoRuntime.queryInterface(XStyleFamiliesSupplier.class, wContext.mMyDocument);
-                XNameAccess xFamilies = UnoRuntime.queryInterface(XNameAccess.class, xSupplier.getStyleFamilies());
-                XNameContainer xFamily = UnoRuntime.queryInterface(XNameContainer.class, xFamilies.getByName("PageStyles"));
-                ps = UnoRuntime.queryInterface(XPropertySet.class, xFamily.getByName(pageStyleNameMap.get(entry.getKey())));
+                ps = UnoRuntime.queryInterface(XPropertySet.class, pageStyles(wContext).getByName(styleName));
             } catch (Exception e) {
                 log.log(Level.SEVERE, e.toString(), e);
-                continue;
+                return;
             }
             List<Ctrl_Common> shapes = new ArrayList<Ctrl_Common>();
-            if (masterParas != null && !secd.hideMasterPage) {
+            if (masterParas != null && !secd.hideMasterPage && !hideMaster) {
               for (HwpParagraph para : masterParas) {
                 if (para.p == null) continue;
                 for (Ctrl c : para.p) {
@@ -521,7 +556,7 @@ public class ConvPage {
             } catch (Exception e) {
                 log.log(Level.SEVERE, e.toString(), e);
             }
-            if (shapes.isEmpty()) continue;
+            if (shapes.isEmpty()) return;
             try {
                 String which = null;
                 if (AnyConverter.toBoolean(ps.getPropertyValue("HeaderIsOn"))) {
@@ -536,7 +571,7 @@ public class ConvPage {
                             break;
                         }
                     }
-                    continue;
+                    return;
                 }
                 List<String> texts = new ArrayList<String>();
                 texts.add(which + "Text");
@@ -839,6 +874,9 @@ public class ConvPage {
                     xFamily.getByName(styleName));
 
             HwpDoc.section.Page page = getCurrentPage().page;
+            if ((hf.isHeader ? "Header" : "Footer").equals(pageNumText.get(secdIndex))) {
+                pageNumText.remove(secdIndex);     // 쪽 번호 위치를 머리말/꼬리말 내용으로 바꾼다
+            }
             WriterContext context2 = new WriterContext();
             context2.mContext = wContext.mContext;
             context2.mDesktop = wContext.mDesktop;
@@ -1137,6 +1175,7 @@ public class ConvPage {
     public static void setupPage(WriterContext wContext, Page page) {
         String customPageStyleName = pageStyleNameMap.get(secdIndex);
         transSection(customPageStyleName, wContext.mText, wContext.mTextCursor, (secdIndex > 0));
+        applyPendingPageHide(wContext);     // 구역 첫 쪽의 감추기
     }
 
     public static void setupPageTemporary(WriterContext wContext, Page page) {
@@ -1234,6 +1273,7 @@ public class ConvPage {
                     xStyleProps.setPropertyValue("HeaderIsOn", Boolean.TRUE);
                 }
                 footerText = UnoRuntime.queryInterface(XText.class, xStyleProps.getPropertyValue("HeaderText"));
+                pageNumText.put(secdIndex, "Header");
                 break;
             case LEFT_BOTTOM:
             case BOTTOM_CENTER:
@@ -1245,6 +1285,7 @@ public class ConvPage {
                     xStyleProps.setPropertyValue("FooterIsOn", Boolean.TRUE);
                 }
                 footerText = UnoRuntime.queryInterface(XText.class, xStyleProps.getPropertyValue("FooterText"));
+                pageNumText.put(secdIndex, "Footer");
                 break;
             }
 
@@ -1349,4 +1390,265 @@ public class ConvPage {
 
     }  // end of setPageNumbers()
 
+
+    // ---- 감추기 (Ctrl_PageHide) ----
+    // 한글은 감추기가 든 쪽에서만 머리말/꼬리말/바탕쪽/테두리/배경/쪽 번호를 감춘다. LibreOffice 에서는 그 쪽에만 쓸
+    // 쪽 스타일(구역 쪽 스타일의 복사본에서 감출 것을 뺀 것, 다음 스타일은 구역 쪽 스타일)을 쪽이 시작하는 문단에 지정한다.
+    // 쪽 스타일은 쪽이 시작하는 문단에서만 바꿀 수 있으므로 쪽 나눔/구역 첫 문단의 감추기만 옮긴다
+
+    /** 감추기 쪽 스타일 이름: 구역 쪽 스타일 이름 + 이것 + 감출 것(16진수). HWPX 저장이 구역 쪽 스타일과 감추기로 되돌린다 */
+    public static final String PAGE_HIDE_SEP = " 감추기 ";
+
+    private static class PageHideStyle {
+        String name;
+        String base;
+        int hide;
+        /** 이 감추기가 든 쪽의 첫 개체 (본문 최상위 문단/표의 순번) */
+        List<Integer> anchors = new ArrayList<Integer>();
+    }
+
+    private static Map<String, PageHideStyle> pageHideStyles = new java.util.LinkedHashMap<String, PageHideStyle>();
+    /** 구역 → 쪽 번호 위치가 든 쪽 스타일 글 ("Header"/"Footer") */
+    private static Map<Integer, String> pageNumText = new HashMap<Integer, String>();
+    private static int pendingPageHide;
+
+    private static XNameContainer pageStyles(WriterContext wContext) throws Exception {
+        XStyleFamiliesSupplier xSupplier = UnoRuntime.queryInterface(XStyleFamiliesSupplier.class, wContext.mMyDocument);
+        XNameAccess xFamilies = UnoRuntime.queryInterface(XNameAccess.class, xSupplier.getStyleFamilies());
+        return UnoRuntime.queryInterface(XNameContainer.class, xFamilies.getByName("PageStyles"));
+    }
+
+    /** 문단(과 그 안의 표)에 든 감추기. 없으면 0 */
+    public static int pageHideOf(HwpParagraph para) {
+        int hide = 0;
+        if (para == null || para.p == null) return 0;
+        for (Ctrl c : para.p) {
+            if (c instanceof Ctrl_PageHide) {
+                hide |= ((Ctrl_PageHide) c).hide;
+            } else if (c instanceof Ctrl_Table && ((Ctrl_Table) c).cells != null) {
+                for (HwpDoc.paragraph.TblCell cell : ((Ctrl_Table) c).cells) {
+                    if (cell == null || cell.paras == null) continue;
+                    for (HwpParagraph cp : cell.paras) {
+                        hide |= pageHideOf(cp);
+                    }
+                }
+            }
+        }
+        return hide;
+    }
+
+    /** 이 문단에서 시작하는 쪽에 감추기를 적용한다. 구역 첫 문단이면 구역 쪽 스타일을 지정할 때(setupPage) 적용한다 */
+    public static void setPageHide(WriterContext wContext, int hide, boolean atSectionStart) {
+        pendingPageHide = hide;
+        if (!atSectionStart) {
+            applyPendingPageHide(wContext);
+        }
+    }
+
+    /** 지금 문단(본문 끝 문단)을 감추기가 든 쪽의 첫 개체로 기록한다. 쪽 스타일은 문서를 다 넣은 뒤 지정한다 */
+    private static void applyPendingPageHide(WriterContext wContext) {
+        int hide = pendingPageHide;
+        pendingPageHide = 0;
+        String base = pageStyleNameMap.get(secdIndex);
+        if (hide == 0 || base == null) return;
+        String name = base + PAGE_HIDE_SEP + Integer.toHexString(hide);
+        // 문서를 넣는 중에는 본문 끝에만 덧붙이므로 이 순번은 바뀌지 않는다 (이 문단 앞에 표를 넣으면 표가 이 순번이 된다)
+        int index = topLevelCount(wContext.mText) - 1;
+        if (index < 0) return;
+        PageHideStyle h = pageHideStyles.get(name);
+        if (h == null) {
+            h = new PageHideStyle();
+            h.name = name;
+            h.base = base;
+            h.hide = hide;
+            pageHideStyles.put(name, h);
+        }
+        h.anchors.add(index);
+    }
+
+    private static int topLevelCount(XText text) {
+        int n = 0;
+        try {
+            com.sun.star.container.XEnumeration en = UnoRuntime.queryInterface(
+                    com.sun.star.container.XEnumerationAccess.class, text).createEnumeration();
+            while (en.hasMoreElements()) {
+                en.nextElement();
+                n++;
+            }
+        } catch (Exception e) {
+            log.log(Level.WARNING, e.toString(), e);
+            return -1;
+        }
+        return n;
+    }
+
+    /** 기록한 쪽 첫 개체들에 감추기 쪽 스타일을 지정한다 */
+    private static void applyPageHideAnchors(WriterContext wContext, java.util.TreeMap<Integer, String> anchors) {
+        if (anchors.isEmpty()) return;
+        try {
+            com.sun.star.container.XEnumeration en = UnoRuntime.queryInterface(
+                    com.sun.star.container.XEnumerationAccess.class, wContext.mMyDocument.getText()).createEnumeration();
+            int index = 0;
+            int last = anchors.lastKey();
+            while (en.hasMoreElements() && index <= last) {
+                Object elem = en.nextElement();
+                String name = anchors.get(index++);
+                if (name == null) continue;
+                XPropertySet ps = UnoRuntime.queryInterface(XPropertySet.class, elem);
+                if (ps != null && ps.getPropertySetInfo().hasPropertyByName("PageDescName")) {
+                    ps.setPropertyValue("PageDescName", name);
+                }
+            }
+        } catch (Exception | RuntimeException e) {
+            log.log(Level.WARNING, e.toString(), e);
+        }
+    }
+
+    /** 감추기 쪽 스타일을 구역 쪽 스타일(머리말/꼬리말 내용 포함)로 채우고 감출 것을 뺀다. 문서를 다 넣은 뒤 부른다 */
+    private static boolean fillPageHideStyle(WriterContext wContext, PageHideStyle h) {
+        try {
+            XNameContainer family = pageStyles(wContext);
+            if (!family.hasByName(h.name)) {
+                family.insertByName(h.name, wContext.mMSF.createInstance("com.sun.star.style.PageStyle"));
+            }
+            XPropertySet src = UnoRuntime.queryInterface(XPropertySet.class, family.getByName(h.base));
+            XPropertySet dst = UnoRuntime.queryInterface(XPropertySet.class, family.getByName(h.name));
+            copyPageStyleProperties(src, dst);
+            dst.setPropertyValue("FollowStyle", h.base);
+
+            for (String which : new String[] { "Header", "Footer" }) {
+                if (!AnyConverter.toBoolean(src.getPropertyValue(which + "IsOn"))) continue;
+                boolean hideAll = (h.hide & ("Header".equals(which) ? Ctrl_PageHide.HEADER : Ctrl_PageHide.FOOTER)) != 0
+                        || ((h.hide & Ctrl_PageHide.PAGE_NUM) != 0 && which.equals(pageNumText.get(sectionOf(h.base))));
+                // 감추면 내용을 복사하지 않는다. 한글은 감춘 머리말/꼬리말 자리를 그대로 두므로 켠 채로 비워 둔다
+                if (hideAll) continue;
+                for (String name : headerFooterTexts(src, which)) {
+                    XTextCopy from = UnoRuntime.queryInterface(XTextCopy.class, src.getPropertyValue(name));
+                    XTextCopy to = UnoRuntime.queryInterface(XTextCopy.class, dst.getPropertyValue(name));
+                    if (from != null && to != null) {
+                        to.copyText(from);
+                    }
+                }
+            }
+
+            if ((h.hide & Ctrl_PageHide.BORDER) != 0) {
+                for (String side : new String[] { "Left", "Right", "Top", "Bottom" }) {
+                    Object b = dst.getPropertyValue(side + "Border");
+                    if (!(b instanceof BorderLine2)) continue;
+                    BorderLine2 line = (BorderLine2) b;
+                    int width = line.OuterLineWidth + line.InnerLineWidth + line.LineDistance;
+                    if (width == 0) continue;
+                    // 테두리가 차지하던 자리(선 굵기+간격)를 여백으로 돌려 본문 위치를 그대로 둔다
+                    int margin = AnyConverter.toInt(dst.getPropertyValue(side + "Margin"));
+                    int distance = AnyConverter.toInt(dst.getPropertyValue(side + "BorderDistance"));
+                    dst.setPropertyValue(side + "Border", new BorderLine2());
+                    dst.setPropertyValue(side + "BorderDistance", 0);
+                    dst.setPropertyValue(side + "Margin", margin + distance + width);
+                }
+            }
+            if ((h.hide & Ctrl_PageHide.FILL) != 0) {
+                dst.setPropertyValue("FillStyle", FillStyle.NONE);
+            }
+            return true;
+        } catch (Exception e) {
+            log.log(Level.WARNING, e.toString(), e);
+            return false;
+        }
+    }
+
+    /** 감추기가 이 구역에서 감출 것이 있는가 */
+    private static boolean pageHideHasEffect(WriterContext wContext, PageHideStyle h, Ctrl_SectionDef secd,
+                                             List<HwpParagraph> masterParas) {
+        try {
+            XPropertySet ps = UnoRuntime.queryInterface(XPropertySet.class, pageStyles(wContext).getByName(h.base));
+            if ((h.hide & Ctrl_PageHide.HEADER) != 0 && AnyConverter.toBoolean(ps.getPropertyValue("HeaderIsOn"))) return true;
+            if ((h.hide & Ctrl_PageHide.FOOTER) != 0 && AnyConverter.toBoolean(ps.getPropertyValue("FooterIsOn"))) return true;
+            if ((h.hide & Ctrl_PageHide.PAGE_NUM) != 0 && pageNumText.containsKey(sectionOf(h.base))) return true;
+            if ((h.hide & Ctrl_PageHide.FILL) != 0 && ps.getPropertyValue("FillStyle") != FillStyle.NONE) return true;
+            if ((h.hide & Ctrl_PageHide.BORDER) != 0) {
+                for (String side : new String[] { "Left", "Right", "Top", "Bottom" }) {
+                    Object b = ps.getPropertyValue(side + "Border");
+                    if (b instanceof BorderLine2 && ((BorderLine2) b).OuterLineWidth + ((BorderLine2) b).InnerLineWidth > 0) return true;
+                }
+            }
+            if ((h.hide & Ctrl_PageHide.MASTER_PAGE) != 0 && masterParas != null && !secd.hideMasterPage) {
+                for (HwpParagraph para : masterParas) {
+                    if (para.p == null) continue;
+                    for (Ctrl c : para.p) {
+                        if ((c instanceof Ctrl_GeneralShape || c instanceof Ctrl_Table) && !((Ctrl_Common) c).treatAsChar) return true;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.log(Level.WARNING, e.toString(), e);
+            return true;
+        }
+        return false;
+    }
+
+    /** 쪽 스타일 속성 복사 (머리말/꼬리말 내용 빼고) */
+    private static void copyPageStyleProperties(XPropertySet src, XPropertySet dst) {
+        // 머리말/꼬리말을 켜야 그 속성을 쓸 수 있다
+        String[] first = { "HeaderIsOn", "FooterIsOn", "HeaderIsShared", "FooterIsShared", "FirstIsShared", "PageStyleLayout" };
+        for (String n : first) {
+            copyProperty(src, dst, n);
+        }
+        for (Property prop : src.getPropertySetInfo().getProperties()) {
+            if ((prop.Attributes & PropertyAttribute.READONLY) != 0) continue;
+            if (prop.Name.startsWith("HeaderText") || prop.Name.startsWith("FooterText")) continue;
+            if (prop.Name.equals("FollowStyle") || prop.Name.equals("DisplayName") || prop.Name.equals("Hidden")) continue;
+            if (unusedFill(src, prop.Name)) continue;
+            copyProperty(src, dst, prop.Name);
+        }
+    }
+
+    /** 쓰지 않는 채우기 속성 (복사하면 이름 붙은 그러데이션/무늬가 문서에 생긴다) */
+    private static boolean unusedFill(XPropertySet src, String name) {
+        String[][] kinds = { { "FillGradient", "GRADIENT" }, { "FillHatch", "HATCH" }, { "FillBitmap", "BITMAP" },
+                             { "FillTransparenceGradient", null } };
+        FillStyle[] styles = { FillStyle.GRADIENT, FillStyle.HATCH, FillStyle.BITMAP };
+        for (int n = 0; n < kinds.length; n++) {
+            String[] k = kinds[n];
+            int i = name.indexOf(k[0]);
+            if (i < 0) continue;
+            if (k[1] == null) return true;
+            try {
+                Object fs = src.getPropertyValue(name.substring(0, i) + "FillStyle");
+                return fs != styles[n];
+            } catch (Exception e) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int sectionOf(String styleName) {
+        for (Map.Entry<Integer, String> e : pageStyleNameMap.entrySet()) {
+            if (e.getValue().equals(styleName)) return e.getKey();
+        }
+        return -1;
+    }
+
+    private static List<String> headerFooterTexts(XPropertySet ps, String which) throws Exception {
+        List<String> names = new ArrayList<String>();
+        names.add(which + "Text");
+        if (!AnyConverter.toBoolean(ps.getPropertyValue(which + "IsShared"))) {
+            names.add(which + "TextLeft");
+        }
+        if (ps.getPropertySetInfo().hasPropertyByName("FirstIsShared")
+                && !AnyConverter.toBoolean(ps.getPropertyValue("FirstIsShared"))) {
+            names.add(which + "TextFirst");
+        }
+        return names;
+    }
+
+    private static void copyProperty(XPropertySet src, XPropertySet dst, String name) {
+        try {
+            Object v = src.getPropertyValue(name);
+            if (v == null || AnyConverter.isVoid(v)) return;
+            dst.setPropertyValue(name, v);
+        } catch (Exception | RuntimeException e) {
+            log.log(Level.FINE, name + ": " + e.toString());
+        }
+    }
 }

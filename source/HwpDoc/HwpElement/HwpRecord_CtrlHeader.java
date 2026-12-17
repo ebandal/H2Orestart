@@ -34,6 +34,7 @@ import HwpDoc.paragraph.Ctrl_EqEdit;
 import HwpDoc.paragraph.Ctrl_Form;
 import HwpDoc.paragraph.Ctrl_GeneralShape;
 import HwpDoc.paragraph.Ctrl_HeadFoot;
+import HwpDoc.paragraph.Ctrl_PageHide;
 import HwpDoc.paragraph.Ctrl_NewNumber;
 import HwpDoc.paragraph.Ctrl_Note;
 import HwpDoc.paragraph.Ctrl_PageNumPos;
@@ -103,14 +104,8 @@ public class HwpRecord_CtrlHeader extends HwpRecord {
 			offset += ctrl.getSize();
 			break;
 		case "dhgp":	// 감추기
-			{
-				int tmpSize = size-(offset-off);
-				ctrl = new Ctrl(ctrlId) {	public int getSize() { return tmpSize; }	};
-				ctrl.ctrlId = ctrlId;
-				offset += ctrl.getSize();
-				ctrl.fullfilled = true;
-			}
-			log.fine("Known ctrlID="+ctrlId+", but is not implemented. Just skipping...");
+			ctrl = new Ctrl_PageHide(ctrlId, size-(offset-off), buf, offset, version);
+			offset += ctrl.getSize();
 			break;
 		case "cot%":	// table of content
 			{

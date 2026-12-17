@@ -70,10 +70,13 @@ public abstract class Ctrl {
             break;
         case "hp:pageNum":
             ctrl = new Ctrl_PageNumPos("pngp", node, version, context);
+            break;
+        case "hp:pageHiding":
+            ctrl = new Ctrl_PageHide("dhgp", node, version, context);
+            break;
         case "hp:fieldBegin":
         case "hp:fieldEnd":
         case "hp:bookmark":
-        case "hp:pageHiding":
         case "hp:pageNumCtrl":
         case "hp:indexmark":
         case "hp:hiddenComment":

@@ -47,6 +47,15 @@ final class SectionXml {
             headerFooters(sb, sec);
             sb.append("</hp:run>");
         }
+        if (p.pageHide != 0) {
+            sb.append("<hp:run charPrIDRef=\"").append(p.runs.isEmpty() ? 0 : p.runs.get(0).charPrId).append("\">")
+              .append("<hp:ctrl><hp:pageHiding hideHeader=\"").append(p.pageHide & 1)
+              .append("\" hideFooter=\"").append(p.pageHide >> 1 & 1)
+              .append("\" hideMasterPage=\"").append(p.pageHide >> 2 & 1)
+              .append("\" hideBorder=\"").append(p.pageHide >> 3 & 1)
+              .append("\" hideFill=\"").append(p.pageHide >> 4 & 1)
+              .append("\" hidePageNum=\"").append(p.pageHide >> 5 & 1).append("\"/></hp:ctrl></hp:run>");
+        }
         if (p.table != null) {
             // 표는 문단의 run 안에 넣고 빈 텍스트를 붙인다 (한글 2022 와 같다)
             sb.append("<hp:run charPrIDRef=\"").append(p.lastCharPrId()).append("\">");

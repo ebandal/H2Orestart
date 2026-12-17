@@ -42,6 +42,7 @@ import HwpDoc.paragraph.Ctrl_EqEdit;
 import HwpDoc.paragraph.Ctrl_GeneralShape;
 import HwpDoc.paragraph.Ctrl_HeadFoot;
 import HwpDoc.paragraph.Ctrl_NewNumber;
+import HwpDoc.paragraph.Ctrl_PageHide;
 import HwpDoc.paragraph.Ctrl_Note;
 import HwpDoc.paragraph.Ctrl_PageNumPos;
 import HwpDoc.paragraph.Ctrl_SectionDef;
@@ -142,6 +143,7 @@ public class HwpRecord_ParaText extends HwpRecord {
                     {
                         switch(info) {
                         case "dhgp":    // 감추기
+                            paras.add(new Ctrl_PageHide(info));
                             break;
                         case "pngp":    // 쪽 번호 위치
                             paras.add(new Ctrl_PageNumPos(info));
