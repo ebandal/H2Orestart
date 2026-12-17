@@ -179,10 +179,11 @@ final class HeaderXml {
             for (int k = 0; k < t.pos.size(); k++) {
                 int pos = t.pos.get(k);
                 String type = t.type.get(k);
+                String leader = t.leader.get(k);
                 sb.append("<hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\">")
-                  .append("<hh:tabItem pos=\"").append(pos).append("\" type=\"").append(type).append("\" leader=\"NONE\" unit=\"HWPUNIT\"/>")
+                  .append("<hh:tabItem pos=\"").append(pos).append("\" type=\"").append(type).append("\" leader=\"").append(leader).append("\" unit=\"HWPUNIT\"/>")
                   .append("</hp:case><hp:default>")
-                  .append("<hh:tabItem pos=\"").append(pos * 2).append("\" type=\"").append(type).append("\" leader=\"NONE\"/>")
+                  .append("<hh:tabItem pos=\"").append(pos * 2).append("\" type=\"").append(type).append("\" leader=\"").append(leader).append("\"/>")
                   .append("</hp:default></hp:switch>");
             }
             sb.append("</hh:tabPr>");

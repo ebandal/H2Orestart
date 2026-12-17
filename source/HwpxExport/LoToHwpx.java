@@ -316,7 +316,7 @@ public class LoToHwpx {
 
     /**
      * 탭 정의: 가져오기(ConvPara.setParagraphProperties)의 역.
-     * 가져오기는 탭 위치를 mm 단위로 버림해 쓰고(최대 14.5cm), 채움 문자는 늘 '-' 이다.
+     * 가져오기는 탭 위치를 mm 단위로 버림해 쓰고(최대 14.5cm), 채움 종류는 채움 문자로 둔다 (ConvPara.tabFillChar).
      * 자동 탭(채움 문자 빈칸)은 오른쪽 끝 자동 탭(오른쪽 정렬)과 내어쓰기용 자동 탭(왼쪽, 위치 0) 이다.
      */
     private static HwpxWriter.WTabPr tabPr(XPropertySet pp) throws com.sun.star.uno.Exception {
@@ -341,9 +341,27 @@ public class LoToHwpx {
                         : ts.Alignment == com.sun.star.style.TabAlign.DECIMAL ? "DECIMAL" : "LEFT";
             // 가져오기: Position = (int)(기본값/200 HWPUNIT 을 1/100 mm 로) * 100. mm 를 HWPUNIT 으로 올림해 되돌린다
             int mm = ts.Position / 100;
-            t.add(100 * hwp(mm), type);
+            t.add(100 * hwp(mm), type, tabLeader(ts.FillChar));
         }
         return t;
+    }
+
+    /**
+     * 탭 채움 문자 → HWPX 채움 종류 (ConvPara.tabFillChar 의 역). HWPX 선 이름은 그려지는 모양과 반대:
+     * "DASH" = 점선, "DOT" = 긴 점선
+     */
+    private static String tabLeader(char fill) {
+        switch (fill) {
+        case '.':
+        case '\u00B7':
+            return "DASH";
+        case '-':
+            return "DOT";
+        case '_':
+            return "SOLID";
+        default:
+            return "NONE";
+        }
     }
 
     /** LibreOffice 목록 스타일(또는 목록 ID) → 번호/글머리표 정의 ID */

@@ -28,21 +28,28 @@ public class WTabPr {
     public final List<Integer> pos = new ArrayList<Integer>();
     /** 탭 종류: LEFT, RIGHT, CENTER, DECIMAL */
     public final List<String> type = new ArrayList<String>();
+    /** 채움 종류 (HWPX 이름): NONE, SOLID, DOT, DASH ... */
+    public final List<String> leader = new ArrayList<String>();
 
     public void add(int p, String t) {
+        add(p, t, "NONE");
+    }
+
+    public void add(int p, String t, String l) {
         pos.add(p);
         type.add(t);
+        leader.add(l);
     }
 
     @Override
     public boolean equals(Object o) {
         if (!(o instanceof WTabPr)) return false;
         WTabPr t = (WTabPr) o;
-        return autoTabLeft == t.autoTabLeft && autoTabRight == t.autoTabRight && pos.equals(t.pos) && type.equals(t.type);
+        return autoTabLeft == t.autoTabLeft && autoTabRight == t.autoTabRight && pos.equals(t.pos) && type.equals(t.type) && leader.equals(t.leader);
     }
 
     @Override
     public int hashCode() {
-        return (autoTabLeft ? 1 : 0) + (autoTabRight ? 2 : 0) + pos.hashCode() * 31 + type.hashCode();
+        return (autoTabLeft ? 1 : 0) + (autoTabRight ? 2 : 0) + pos.hashCode() * 31 + type.hashCode() * 7 + leader.hashCode();
     }
 }

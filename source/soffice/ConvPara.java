@@ -371,19 +371,7 @@ public class ConvPara {
                         tss[i].DecimalChar = 46;
                         break;
                     }
-                    switch(tab.leader) {
-                    case SOLID:
-                    case DASH:
-                    case DOT:
-                    case DASH_DOT:
-                    case DASH_DOT_DOT:
-                    case LONG_DASH:
-                        tss[i].FillChar = 45;
-                        break;
-                    default:
-                        tss[i].FillChar = 45;
-                        break;
-                    }
+                    tss[i].FillChar = tabFillChar(tab.leader);
                     tss[i].Position = Math.min(Transform.translateHwp2Office(tab.pos/200), 145)*100;	// 14.5cm
                 }
             } else {
@@ -567,19 +555,7 @@ public class ConvPara {
                         tss[i].DecimalChar = 46;
                         break;
                     }
-                    switch(tab.leader) {
-                    case SOLID:
-                    case DASH:
-                    case DOT:
-                    case DASH_DOT:
-                    case DASH_DOT_DOT:
-                    case LONG_DASH:
-                        tss[i].FillChar = 45;
-                        break;
-                    default:
-                        tss[i].FillChar = 45;
-                        break;
-                    }
+                    tss[i].FillChar = tabFillChar(tab.leader);
                     tss[i].Position = Math.min(Transform.translateHwp2Office(tab.pos/200), 145)*100;	// 14.5cm
                 }
             } else {
@@ -1091,4 +1067,25 @@ public class ConvPara {
     }
 
     
+    /**
+     * 탭 채움 문자. 채움 없음은 빈칸, 점선은 '.', 실선(이중선 포함)은 '_', 나머지 파선은 '-' (LoToHwpx.tabLeader 의 역)
+     */
+    static char tabFillChar(HwpDoc.HwpElement.HwpRecordTypes.LineStyle2 leader) {
+        if (leader == null) return ' ';
+        switch (leader) {
+        case NONE:
+            return ' ';
+        case DOT:
+        case CIRCLE:
+            return '.';
+        case SOLID:
+        case DOUBLE_SLIM:
+        case SLIM_THICK:
+        case THICK_SLIM:
+        case SLIM_THICK_SLIM:
+            return '_';
+        default:
+            return '-';
+        }
+    }
 }
