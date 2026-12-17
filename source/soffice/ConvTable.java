@@ -1475,7 +1475,7 @@ public class ConvTable {
                             charShape, true, true, step);
                 } else {
                     // 셀의 마지막 빈 문단도 문단/글자 모양을 적용한다 (안 하면 앞 문단 모양이나 기본값이 남는다)
-                    HwpRecurs.beforeParaBreak(childContext, cellParaShape(paraShape, cell), charShape, false, true, step);
+                    HwpRecurs.beforeParaBreak(childContext, cellParaShape(wContext, table, paraShape, cell), charShape, false, true, step);
                 }
                 continue;
             }
@@ -1531,7 +1531,7 @@ public class ConvTable {
                     String styleNameTemp = ConvPara.getStyleName((int) para.paraStyleID);
                     HwpRecord_Style paraStyleTemp = wContext.getParaStyle(para.paraStyleID);
                     HwpRecord_ParaShape paraShape = wContext.getParaShape(para.paraShapeID);
-                    HwpRecord_ParaShape paraShapeTemp = cellParaShape(paraShape, cell);
+                    HwpRecord_ParaShape paraShapeTemp = cellParaShape(wContext, table, paraShape, cell);
                     HwpRecord_CharShape charShape = wContext.getCharShape((short) charShapeId);
                     charShapeID[0] = (short) charShapeId;
                     HwpRecurs.insertParaString(childContext, content, para.lineSegs, styleNameTemp, paraStyleTemp,
@@ -1547,7 +1547,7 @@ public class ConvTable {
                     } else {
                         if (textDone[0] == false) {
                             // 글자 없는 마지막 문단 (그림/표만 있거나 빈 문단): 문단 끝 글자 모양으로 문단 모양을 적용한다
-                            HwpRecurs.beforeParaBreak(childContext, cellParaShape(paraShape, cell),
+                            HwpRecurs.beforeParaBreak(childContext, cellParaShape(wContext, table, paraShape, cell),
                                                       wContext.getCharShape(lastCharShapeId(para, charShapeID[0])), false, true, step);
                         }
                     	return true;
@@ -1560,10 +1560,12 @@ public class ConvTable {
 
     /**
      * 셀 문단의 문단 모양 (복사본). 셀에 문단이 하나뿐이고 한 줄이면 줄 간격을 최소 100 으로 한다 (LibreOffice 와 한글의 간격 차이 해소).
-     * 한글이 저장한 줄 정보로 여러 줄인 문단은 원래 줄 간격을 둔다 (기존: 여러 줄도 100 이 되어 줄 사이가 한글보다 좁았다)
+     * 한글이 저장한 줄 정보로 여러 줄인 문단은 원래 줄 간격을 둔다 (기존: 여러 줄도 100 이 되어 줄 사이가 한글보다 좁았다).
+     * 줄 정보가 없으면 (HWPX 저장 결과, 다른 도구가 만든 파일) 글자 폭으로 줄 수를 어림한다 (estimateMultiLine)
      * 표 다음 문단 간격 보정은 본문에서만 한다 (함께 쓰는 레코드에 남은 값을 지운다)
      */
-    private static HwpRecord_ParaShape cellParaShape(HwpRecord_ParaShape paraShape, TblCell cell) {
+    private static HwpRecord_ParaShape cellParaShape(WriterContext wContext, Ctrl_Table table,
+                                                     HwpRecord_ParaShape paraShape, TblCell cell) {
         if (paraShape == null) {
             return paraShape;
         }
@@ -1571,7 +1573,10 @@ public class ConvTable {
             HwpRecord_ParaShape temp = HwpRecord_ParaShape.clone(paraShape);
             temp.firstAfterTable = false;
             HwpParagraph only = cell.paras.size() == 1 ? cell.paras.get(0) : null;
-            if (only != null && (only.lineSegList == null || only.lineSegList.size() <= 1)) {
+            boolean oneLine = only != null && (only.lineSegList == null || only.lineSegList.isEmpty()
+                                                ? !estimateMultiLine(wContext, table, cell, only, paraShape)
+                                                : only.lineSegList.size() <= 1);
+            if (oneLine) {
                 temp.origLineSpacingType = paraShape.lineSpacingType;    // HWPX 저장이 원래 값으로 쓴다
                 temp.origLineSpacing = paraShape.lineSpacing;
                 temp.lineSpacing = 100;
@@ -1582,6 +1587,48 @@ public class ConvTable {
             log.log(Level.SEVERE, e.toString(), e);
             return paraShape;
         }
+    }
+
+    /**
+     * 줄 정보가 없는 셀 문단이 한글에서 여러 줄이 되는지 어림한다: 줄 바꿈 문자가 있거나, 글자 폭 합이 셀 안쪽 폭보다 크면 여러 줄.
+     * 글자 폭은 기준 크기 x 장평 x 상대 크기에 자간을 더한 값으로, 한글/한자 등 전각 글자는 1, 그 밖은 0.5 글자로 본다
+     */
+    private static boolean estimateMultiLine(WriterContext wContext, Ctrl_Table table, TblCell cell,
+                                             HwpParagraph para, HwpRecord_ParaShape paraShape) {
+        if (para.p == null) return false;
+        int avail = cell.width;
+        if (cell.hasMargin && cell.margin != null) {
+            avail -= cell.margin[0] + cell.margin[1];
+        } else if (table != null) {
+            avail -= table.inLSpace + table.inRSpace;
+        }
+        if (paraShape != null) {
+            avail -= Math.max(paraShape.marginLeft, 0) / 2 + Math.max(paraShape.marginRight, 0) / 2;
+        }
+        if (avail <= 0) return false;
+        double width = 0;
+        for (Ctrl c : para.p) {
+            if (c instanceof Ctrl_Character) {
+                if (((Ctrl_Character) c).ctrlChar == Ctrl_Character.CtrlCharType.LINE_BREAK) return true;
+            } else if (c instanceof ParaText) {
+                ParaText t = (ParaText) c;
+                if (t.text == null) continue;
+                HwpRecord_CharShape cs = wContext.getCharShape((short) t.charShapeId);
+                double size = cs == null || cs.height <= 0 ? 1000 : cs.height;
+                for (int i = 0; i < t.text.length(); i++) {
+                    char ch = t.text.charAt(i);
+                    boolean wide = ch >= 0x1100 && (ch <= 0x11FF || ch >= 0x2E80) && ch < 0xFF61;
+                    int lang = wide ? 0 : 1;
+                    double ratio = cs == null || cs.ratio[lang] <= 0 ? 1 : cs.ratio[lang] / 100.0;
+                    double rel = cs == null || cs.relSize[lang] <= 0 ? 1 : cs.relSize[lang] / 100.0;
+                    double spacing = cs == null ? 0 : cs.spacing[lang] / 100.0;
+                    double em = size * rel;
+                    width += em * ((wide ? 1.0 : 0.5) * ratio + spacing);
+                }
+                if (width > avail) return true;
+            }
+        }
+        return false;
     }
 
     /** 문단 끝(PARAGRAPH_BREAK)의 글자 모양. 없으면 def */
