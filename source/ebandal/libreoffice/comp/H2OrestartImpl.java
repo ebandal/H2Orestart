@@ -368,6 +368,9 @@ public final class H2OrestartImpl extends WeakBase implements ebandal.libreoffic
             // 바탕쪽 개체 (머리말을 다 넣은 뒤)
             ConvPage.insertMasterPages(writerContext);
 
+            // 문서 끝 표 뒤의 빈 문단이 빈 쪽을 만들지 않도록
+            ConvTable.hideTrailingEmptyPara(writerContext);
+
             // 모든 개체 로드가 끝난 후 Z-order 일괄 조정 수행
             writerContext.adjustZOrders();
 

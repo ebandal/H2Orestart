@@ -1631,6 +1631,39 @@ public class ConvTable {
         return false;
     }
 
+    /**
+     * 문서가 표로 끝나고 그 뒤에 빈 문단 하나만 남으면 그 문단을 숨긴다 (글자 숨김).
+     * 한글은 표가 쪽을 거의 채워도 이 빈 문단을 같은 쪽에 두는데, LibreOffice 는 표가 조금만 커도 다음 쪽으로 넘겨 빈 쪽이 생긴다.
+     * 숨김은 HWPX 저장에 쓰지 않으므로 저장 결과는 그대로다. 글자나 고정 개체가 있는 문단은 두지 않는다
+     */
+    public static void hideTrailingEmptyPara(WriterContext wContext) {
+        try {
+            com.sun.star.container.XEnumerationAccess ea = UnoRuntime.queryInterface(
+                    com.sun.star.container.XEnumerationAccess.class, wContext.mText);
+            if (ea == null) return;
+            com.sun.star.container.XEnumeration en = ea.createEnumeration();
+            Object prev = null, last = null;
+            while (en.hasMoreElements()) {
+                prev = last;
+                last = en.nextElement();
+            }
+            if (prev == null || last == null) return;
+            com.sun.star.lang.XServiceInfo prevInfo = UnoRuntime.queryInterface(com.sun.star.lang.XServiceInfo.class, prev);
+            com.sun.star.lang.XServiceInfo lastInfo = UnoRuntime.queryInterface(com.sun.star.lang.XServiceInfo.class, last);
+            if (prevInfo == null || !prevInfo.supportsService("com.sun.star.text.TextTable")) return;
+            if (lastInfo == null || !lastInfo.supportsService("com.sun.star.text.Paragraph")) return;
+            com.sun.star.text.XTextRange range = UnoRuntime.queryInterface(com.sun.star.text.XTextRange.class, last);
+            if (range == null || !range.getString().isEmpty()) return;
+            com.sun.star.container.XContentEnumerationAccess ca = UnoRuntime.queryInterface(
+                    com.sun.star.container.XContentEnumerationAccess.class, last);
+            if (ca != null && ca.createContentEnumeration("com.sun.star.text.TextContent").hasMoreElements()) return;
+            XPropertySet props = UnoRuntime.queryInterface(XPropertySet.class, last);
+            if (props != null) props.setPropertyValue("CharHidden", Boolean.TRUE);
+        } catch (Exception | com.sun.star.uno.RuntimeException e) {
+            log.log(Level.FINE, e.toString(), e);
+        }
+    }
+
     /** 문단 끝(PARAGRAPH_BREAK)의 글자 모양. 없으면 def */
     private static short lastCharShapeId(HwpParagraph para, short def) {
         if (para.p != null) {
